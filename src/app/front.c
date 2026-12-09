@@ -188,12 +188,9 @@ static void upd_run(void) {
     if (!upd_spawn("stage", 0)) { menu_message(win, "Update", "The updater could not be started. The download page is opened instead."); menu_open_path(REPO_URL "/releases/latest"); return; }
     upd_job = 1; upd_pct = 0; snprintf(upd_msg, sizeof upd_msg, "Starting...");
 }
-static void upd_finish_ask(void) {
-    char m[300]; snprintf(m, sizeof m, "Version %s is ready.\n\nRestart the game now to finish the update? It only takes a few seconds; your saves and settings stay. (No = finish it later, the game keeps running.)", upd_tag);
-    if (menu_confirm(win, "Update ready", m)) {
-        rt_eeprom_flush(); settings_save();
-        if (upd_spawn("finish", 1)) running = 0; else menu_message(win, "Update", "The updater could not be started.");
-    }
+static void upd_finish_run(void) {                                      /* the one confirmation was given at the start: swap the files and start the new version */
+    rt_eeprom_flush(); settings_save();
+    if (upd_spawn("finish", 1)) running = 0; else { upd_job = 2; menu_message(win, "Update", "The new version is ready, but the updater could not be started to finish it. Try Help > Check for updates again."); }
 }
 static void upd_poll(void) {                                           /* once a second while a job runs: reads update/status.txt */
     char sp[800], buf[400] = { 0 }; snprintf(sp, sizeof sp, "%s../update/status.txt", base);
@@ -201,15 +198,15 @@ static void upd_poll(void) {                                           /* once a
     char st[16] = { 0 }; int pct = 0; char *nl = strchr(buf, '\n'), *nl2 = nl ? strchr(nl + 1, '\n') : NULL; if (!nl2) return;
     *nl = 0; *nl2 = 0; snprintf(st, sizeof st, "%s", buf); pct = atoi(nl + 1); char *txt = nl2 + 1; txt[strcspn(txt, "\r\n")] = 0;
     upd_pct = pct; snprintf(upd_msg, sizeof upd_msg, "%s", txt);
-    if (!strcmp(st, "ready")) { upd_job = 2; upd_finish_ask(); }
+    if (!strcmp(st, "ready")) { upd_job = 2; upd_finish_run(); }
     else if (!strcmp(st, "error")) { upd_job = 0; char m[400]; snprintf(m, sizeof m, "The update failed:\n%s\n\nNothing was changed. Details: update/update.log", txt); menu_message(win, "Update", m); }
 }
 static void upd_ask(int manual) {
     char m[400];
     if (upd_job == 1) { if (manual) menu_message(win, "Update", "The update is being prepared in the background. The game asks for a restart when it is ready."); return; }
-    if (upd_job == 2) { upd_finish_ask(); return; }
+    if (upd_job == 2) { upd_finish_run(); return; }
     if (SDL_GetAtomicInt(&upd_state) == 1) {
-        snprintf(m, sizeof m, "Version %s is available (you have " APP_VERSION ").\n\nUpdate now? The new version is downloaded and built in the background while you keep playing (a few minutes); then you choose when to restart. Your saves and settings stay.", upd_tag);
+        snprintf(m, sizeof m, "Version %s is available (you have " APP_VERSION ").\n\nUpdate now? The new version is downloaded and built in the background while you keep playing (a few minutes). When it is ready the game restarts by itself, so save at a save point first. Your saves and settings stay.", upd_tag);
         if (menu_confirm(win, "Update available", m)) upd_run();
     } else if (manual) {
         if (SDL_GetAtomicInt(&upd_state) == 2) menu_message(win, "Check for updates", "You have the newest version (" APP_VERSION ").");
