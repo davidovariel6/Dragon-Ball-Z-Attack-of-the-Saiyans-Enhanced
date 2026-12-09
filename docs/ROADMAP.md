@@ -16,7 +16,7 @@
 
 ## Next steps
 1. Listen to the audio, then refine (first version done 2026-12-09: runtime/audio.c mixes the 16 channels PCM8/PCM16/ADPCM/PSG/noise at 32768 Hz into an SDL stream, volume/mute wired, `DBZ_WAV=file.wav` dumps audio headless): needs a listening check; open: sample interpolation/accuracy, capture units, sound latency/underruns, BIOS volume table is an approximation.
-2. Play on (NEXT): first battle, field, save/load; fix whatever 3D/2D features are missing (toon/specular/fog/edge marking/AA, window/blend/mosaic effects, master brightness, BOX_TEST/POS_TEST).
+2. Play on (NEXT): story intro, first field scene (Gohan's house, walking, rooms, main menu) now run headless (9000+ frames, fixed a switch-table lifter bug); master brightness + alpha/brighten/darken blend done in render.c (unverified in a live fade). Open: first battle, save point/save+load, toon/specular/fog/edge marking/AA, window/mosaic effects, BOX_TEST/POS_TEST.
 3. Gamepad support and a controls editor (menu "Controls...").
 4. Enhanced mode: render 3D at 2x-8x internal resolution on the GPU (OpenGL/SDL GPU), smooth textures, HD text.
 5. Widescreen layouts (basic + dynamic), small-screen corner/opacity.

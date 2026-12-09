@@ -13,7 +13,11 @@ static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); 
 static uint32_t rd32l(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
 static uint32_t rgb(uint16_t c) { uint32_t r = (c & 31) << 3, g = ((c >> 5) & 31) << 3, b = ((c >> 10) & 31) << 3; return (r << 16) | (g << 8) | b; }
 
-typedef struct { uint32_t col; uint8_t prio; uint8_t set; } Px;
+typedef struct { uint32_t col, col2; uint8_t prio, set, layer, layer2; } Px;   /* top pixel + the pixel below it (second blend target); layer 0-3 BG, 4 OBJ, 5 backdrop */
+static void put(Px *p, uint32_t col, int prio, int layer) {
+    if (p->set) { p->col2 = p->col; p->layer2 = p->layer; } else p->layer2 = 5;
+    p->col = col; p->prio = (uint8_t)prio; p->set = 1; p->layer = (uint8_t)layer;
+}
 
 /* Extended palettes live in VRAM banks E-H; the game uploads them through LCDC addresses while the banks are in LCDC mode. */
 static const uint8_t *extpal_ptr(int eng, int obj, uint32_t byteoff) {
@@ -62,14 +66,14 @@ static void draw_text_bg(Px *line, int y, int eng, int n, uint16_t cnt, uint32_t
         int idx, palnum = e >> 12;
         if (bpp8) idx = g_vram[ta + fy * 8 + fx]; else { uint8_t b = g_vram[ta + fy * 4 + fx / 2]; idx = (fx & 1) ? b >> 4 : b & 15; if (idx) idx += palnum * 16; }
         if (!idx) continue;
-        if (!line[x].set || prio <= line[x].prio) { line[x].col = rgb(bg_color(eng, dispcnt, n, cnt, palnum, idx, bpp8)); line[x].prio = (uint8_t)prio; line[x].set = 1; }
+        if (!line[x].set || prio <= line[x].prio) put(&line[x], rgb(bg_color(eng, dispcnt, n, cnt, palnum, idx, bpp8)), prio, n);
     }
 }
 
 static void draw_3d(Px *line, int y, int prio) {
     for (int x = 0; x < 256; x++) {
         uint32_t c = gx_frame[y * 256 + x]; if (!(c >> 24)) continue;
-        if (!line[x].set || prio <= line[x].prio) { line[x].col = c & 0xFFFFFF; line[x].prio = (uint8_t)prio; line[x].set = 1; }
+        if (!line[x].set || prio <= line[x].prio) put(&line[x], c & 0xFFFFFF, prio, 0);
     }
 }
 
@@ -98,7 +102,7 @@ static void draw_ext_bg(Px *line, int y, int eng, int n, uint16_t cnt, uint32_t 
             int idx = g_vram[base + cbase + tile * 64 + fy * 8 + fx];
             if (idx) { col = rgb(bg_color(eng, dispcnt, n, cnt, e >> 12, idx, 1)); set = 1; if (dbg_on && y == 96 && x == 128) fprintf(stderr, "[render] eng %d bg%d e=%04X idx=%d pal=%d col=%06X extpal=%p\n", eng, n, e, idx, e >> 12, col, (const void *)extpal_ptr(eng, 0, 3 * 0x2000 + (e >> 12) * 0x200 + idx * 2)); }
         }
-        if (set && (!line[x].set || prio <= line[x].prio)) { line[x].col = col; line[x].prio = (uint8_t)prio; line[x].set = 1; }
+        if (set && (!line[x].set || prio <= line[x].prio)) put(&line[x], col, prio, n);
     }
 }
 
@@ -132,7 +136,7 @@ static void draw_obj(Px *line, int y, int eng, uint32_t dispcnt) {
             uint16_t c16;
             if (bpp8 && ((dispcnt >> 31) & 1)) { const uint8_t *ep = extpal_ptr(eng, 1, (uint32_t)pal * 0x200 + (uint32_t)idx * 2); c16 = ep ? rd16(ep) : rd16(g_pal + (eng ? 0x600 : 0x200) + idx * 2); }
             else { if (!bpp8) idx += pal * 16; c16 = rd16(g_pal + (eng ? 0x600 : 0x200) + idx * 2); }
-            if (!line[sx].set || prio <= line[sx].prio) { line[sx].col = rgb(c16); line[sx].prio = (uint8_t)prio; line[sx].set = 1; }
+            if (!line[sx].set || prio <= line[sx].prio) put(&line[sx], rgb(c16), prio, 4);
         }
     }
 }
@@ -161,7 +165,30 @@ static void render_engine(uint32_t *fb, int eng) {
             }
             if (((dispcnt >> 12) & 1) && ((layer_mask >> 4) & 1)) draw_obj(line, y, eng, dispcnt);
         }
-        for (int x = 0; x < 256; x++) fb[y * 256 + x] = (mode == 0) ? 0xFFFFFF : (line[x].set ? line[x].col : back);
+        uint32_t bld = rd16(g_io + regb + 0x50), eva = rd16(g_io + regb + 0x52), bly = rd16(g_io + regb + 0x54) & 31, bmode = (bld >> 6) & 3;
+        uint32_t evb = (eva >> 8) & 31; eva &= 31; if (eva > 16) eva = 16; if (evb > 16) evb = 16; if (bly > 16) bly = 16;
+        for (int x = 0; x < 256; x++) {
+            uint32_t c = (mode == 0) ? 0xFFFFFF : (line[x].set ? line[x].col : back);
+            if (mode != 0 && bmode) {
+                int l1 = line[x].set ? line[x].layer : 5;
+                if ((bld >> l1) & 1) {
+                    if (bmode == 1) {                              /* alpha blend with the next pixel below if it is a second target */
+                        int l2 = line[x].set ? line[x].layer2 : -1; uint32_t c2 = line[x].set ? (line[x].layer2 == 5 ? back : line[x].col2) : 0;
+                        if (l2 >= 0 && ((bld >> (8 + l2)) & 1)) {
+                            uint32_t o = 0; for (int sh = 0; sh < 24; sh += 8) { uint32_t v = (((c >> sh) & 255) * eva + ((c2 >> sh) & 255) * evb) / 16; if (v > 255) v = 255; o |= v << sh; }
+                            c = o;
+                        }
+                    } else {
+                        uint32_t o = 0; for (int sh = 0; sh < 24; sh += 8) { uint32_t v = (c >> sh) & 255; v = bmode == 2 ? v + (255 - v) * bly / 16 : v - v * bly / 16; o |= v << sh; }
+                        c = o;
+                    }
+                }
+            }
+            uint32_t mb = rd16(g_io + regb + 0x6C), mf = mb & 31; if (mf > 16) mf = 16;       /* master brightness (screen fades) */
+            if (((mb >> 14) & 3) == 1 && mf) { uint32_t o = 0; for (int sh = 0; sh < 24; sh += 8) { uint32_t v = (c >> sh) & 255; v += (255 - v) * mf / 16; o |= v << sh; } c = o; }
+            else if (((mb >> 14) & 3) == 2 && mf) { uint32_t o = 0; for (int sh = 0; sh < 24; sh += 8) { uint32_t v = (c >> sh) & 255; v -= v * mf / 16; o |= v << sh; } c = o; }
+            fb[y * 256 + x] = c;
+        }
     }
 }
 
