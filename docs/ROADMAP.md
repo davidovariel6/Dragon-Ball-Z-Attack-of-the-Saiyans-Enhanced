@@ -1,32 +1,94 @@
+<div align="center">
+
 # Roadmap
 
-1. **Extract** - ndsx dumps ARM9/ARM7 + files (done, 7010 files).
-2. **Analyse** - see ANALYSIS.md (done as far as needed so far).
-3. **Recompile ARM9 + ARM7** - armlift (done).
-4. **Runtime** - 2D engines, 3D engine (gx.c), VRAM banks, input, touch, saves, HW divider (done); audio and 3D extras open.
-5. **Application shell** (done 2026-12-09, basis): dark SDL3 window with native dark menu bar (Game / Graphics / View / Help), settings.ini + controls.ini, layouts (stacked / side by side / swap), window size, integer scaling, fullscreen, pause, fast forward, screenshots (PNG), reset; dark setup wizard (Install.bat -> tools/setup-wizard.ps1 -> tools/prepare.ps1: installs VS Build Tools / Rust / LLVM via winget, downloads SDL3 with checksum, builds from the user's ROM), shortcuts, uninstaller.
-6. **Enhancements** - internal resolution scale, widescreen, mod loader, QoL (fast text/battles).
+**Where DBZ Attack of the Saiyans Enhanced stands and what comes next.**
 
-## Current state (2026-12-09, end of day)
-- Game boots to the title screen (3D logo, both screens), intro runs, 60 fps in a dark SDL3 window with native dark menu bar; settings.ini/controls.ini; layouts, fullscreen, pause, fast forward, PNG screenshots.
-- Audio: first version (audio.c), levels verified headless via DBZ_WAV, not yet checked by ear.
-- Dark setup wizard + uninstaller fully tested mouse-free (dev\tests\wizard-test.ps1, dev\tests\uninstall-test.ps1); install into a fresh folder takes ~1 minute when build tools exist.
-- Menu entries marked "planned" are greyed placeholders (Enhanced mode, 2x/4x, widescreen).
-- Not tested: gamepad (not implemented), folder picker, Reset menu item, Export/Import save dialogs (code path only), Wizard on a PC without build tools (winget installs).
+![Done](https://img.shields.io/badge/done-8-2f855a?style=flat-square)
+![In progress](https://img.shields.io/badge/in%20progress-2-b7791f?style=flat-square)
+![Planned](https://img.shields.io/badge/planned-9-4a5568?style=flat-square)
 
-## Next steps
-1. Listen to the audio, then refine (runtime: src/core/audio.c; `DBZ_WAV=file.wav` dumps audio headless): open: sample interpolation/accuracy, capture units, latency/underruns, BIOS volume table is an approximation.
-2. Play on (NEXT): scripted headless route (dev/route.py) plays the intro, Gohan's house, Master Roshi's briefing and reaches the Kame House island scene (~frame 20000). There the field stops responding to every button and touch while the game keeps animating, and the 3D scene looks wrong (grey outlines/translucent shapes, cut-off water): suspect missing 3D features (polygon alpha, toon/edge marking, fog) or a stalled event. Find the cause, then reach the first battle, save point save/load, window/mosaic effects, BOX_TEST/POS_TEST.
-3. **USA ROM support**: a second ROM (`rom/...(USA).nds`) is present locally. Make ndsx/armlift/prepare.ps1 handle both regions (detect by game code, per-region offsets for the few hard-coded addresses such as the IPC/FS/save quirks, separate `data` folders, ROM picker in the wizard and settings), keep one shared runtime.
-4. **Cheats from usrcheat.dat** like the DQIX Enhanced AR project: parse usrcheat.dat (R4/AR format, per game code), live cheats applied every frame to ARM9 memory, a Cheats menu/tab with folders and per-cheat toggles, search box, enabled set remembered in settings, import/update of usrcheat.dat from the menu.
-5. Gamepad support and a controls editor (menu "Controls...").
-6. Enhanced mode: render 3D at 2x-8x internal resolution on the GPU (OpenGL/SDL GPU), smooth textures, HD text.
-7. Widescreen layouts (basic + dynamic), small-screen corner/opacity.
-8. Save slots and bug report (F10), update check. (Export/import of the save file is done: Game menu.)
-9. Installer polish: app icon, version stamp, ROM hash check, rebuild/update flow, Linux/Steam Deck.
+*Last updated: 2026-12-09*
+
+</div>
+
+> **Rule:** this file is updated in the same commit as the work it describes. An item moves to **Done** only when it is finished *and* verified (built, run, and tested as far as it can be without a person watching). What was not verified is listed under *Not verified yet*.
+
+## At a glance
+
+| # | Step | State |
+|---|------|:-----:|
+| 1 | Extract the ROM (ndsx) | ✅ Done |
+| 2 | Analyse the game | ✅ Done |
+| 3 | Recompile ARM9 + ARM7 to C (armlift) | ✅ Done |
+| 4 | Runtime: 2D engines, 3D engine, VRAM, input, touch, saves, divider, audio | ✅ Done (3D extras open) |
+| 5 | Application shell: window, menu, settings, installer, uninstaller, icon | ✅ Done |
+| 6 | Playing through the game (intro, house, island, save point) | 🔶 In progress |
+| 7 | USA ROM support | ⬜ Planned |
+| 8 | Cheats from `usrcheat.dat` | ⬜ Planned |
+| 9 | Gamepad + controls editor | ⬜ Planned |
+| 10 | Enhanced mode (hi-res 3D) | ⬜ Planned |
+| 11 | Widescreen | ⬜ Planned |
+| 12 | Save slots, bug report, update check | ⬜ Planned |
+| 13 | Installer polish, Linux / Steam Deck | ⬜ Planned |
+
+## Done
+
+- **Extract / analyse / lift / runtime.** The real game boots, plays the intro, runs Gohan's house, Master Roshi's briefing and the Kame House island at 60 fps. Notes: [ANALYSIS.md](ANALYSIS.md).
+- **Application shell.** Dark SDL3 window with a native dark menu bar (Game / Graphics / View / Help), `settings.ini` + `controls.ini`, layouts (stacked, side by side, swap), window size, integer scaling, fullscreen, pause, fast forward, PNG screenshots, reset.
+- **Installer.** `Install.bat` opens a dark wizard (ROM, folder, shortcuts), installs the build tools if missing, builds the game from your ROM, makes shortcuts and an uninstaller. No console windows appear (`installer/launch-hidden.vbs`); `dbz.exe` is a GUI program.
+- **Save file.** The game's 64 KiB EEPROM is saved every 2 seconds and on exit. *Game > Export save file...* / *Import save file...* (accepts `.sav` and DeSmuME `.dsv`; the old save is kept as `.bak`). Verified: a save point writes the EEPROM, and an imported save makes *Continue* available on the title screen.
+- **Icon.** The game's own DS title icon (read from the ROM banner by ndsx) is embedded in `dbz.exe` and used for the window and the shortcuts.
+- **2D effects.** Master brightness (fades) and alpha / brighten / darken blending.
+
+## In progress
+
+### 6. Play on
+- ✅ Intro, Gohan's house (walking, menu), Master Roshi, Kame House island (walking), save point (touch menu, Yes/No) all work in headless route tests (`dev/route.py`).
+- ⬜ Reach and verify the **first battle**.
+- ⬜ 3D look: translucent white blocks over the sea on the island, no toon / specular / fog / edge marking / anti-aliasing yet, `BOX_TEST` / `POS_TEST` unused so far.
+- ⬜ Window and mosaic 2D effects.
+- ⬜ Listen to the audio (levels were checked headless only): interpolation, capture units, latency, BIOS volume table.
+
+*Lesson:* the "island ignores input" bug was the test harness silently dropping scripted inputs beyond 512 entries, not the game.
+
+## Planned (in this order)
+
+### 7. USA ROM support
+A USA ROM is present locally. Make `ndsx`, `armlift` and `installer/prepare.ps1` handle both regions: detect by game code, per-region addresses for the few hard-coded quirks (IPC, file system, save), separate `data` folders, a ROM picker in the wizard and settings. One shared runtime.
+
+### 8. Cheats from `usrcheat.dat`
+Like the DQIX Enhanced AR project: parse `usrcheat.dat` (R4 / Action Replay format, per game code), live cheats applied every frame to ARM9 memory, a *Cheats* window with folders and per-cheat toggles, search, the enabled set remembered in `settings.ini`, import / update of `usrcheat.dat` from the menu. (A `usrcheat.dat` is already in the project folder, git-ignored.)
+
+### 9. Gamepad and controls editor
+Gamepad input (SDL3), menu *Controls...* to rebind keys and buttons.
+
+### 10. Enhanced mode
+Render the 3D at 2x to 8x on the GPU (OpenGL / SDL GPU), smooth textures, HD text.
+
+### 11. Widescreen
+Basic and dynamic widescreen layouts, small-screen corner and opacity.
+
+### 12. Save slots, bug report, update check
+Several save slots, a bug report on F10, a check for new releases.
+
+### 13. Installer polish and other platforms
+Version stamp, ROM hash check, rebuild / update flow, Linux and Steam Deck.
+
+## Not verified yet
+- Export / Import save dialogs (the code behind them is tested; the native dialogs were not opened).
+- Gamepad (not implemented), folder picker in the wizard, *Reset* menu item.
+- The wizard on a PC without the build tools (winget installs).
+- Audio by ear.
 
 ## Repository layout
-- `Install.bat` start the installer (everything it starts runs without console windows, see installer/launch-hidden.vbs)
-- `src/core` emulation runtime (CPUs, bus, 2D/3D, audio), `src/app` SDL3 front end (window, menu, settings)
-- `tools/ndsx`, `tools/armlift` Rust tools (ROM extractor, ARM-to-C lifter), `installer/` wizard, build driver and uninstaller, `scripts/build.bat` compiles the game
-- `docs/` notes; `dev/` (boot harness, tests, analysis scripts, scripted routes) and `deps/` are local only and git-ignored
+| Path | What |
+|---|---|
+| `Install.bat` | Starts the installer |
+| `src/core` | Emulation runtime: CPUs, bus, 2D / 3D, audio |
+| `src/app` | SDL3 front end: window, menu, settings |
+| `tools/ndsx`, `tools/armlift` | Rust tools: ROM extractor, ARM-to-C lifter |
+| `installer/` | Wizard, build driver, uninstaller, hidden launcher |
+| `scripts/build.bat` | Compiles the game |
+| `docs/` | Notes and this roadmap |
+| `dev/`, `deps/` | Local only (git-ignored): test harness, routes, scripts, `dev/out` for screenshots |

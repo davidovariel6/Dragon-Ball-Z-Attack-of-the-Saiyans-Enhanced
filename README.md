@@ -1,23 +1,115 @@
-# Dragon Ball Z - Attack of the Saiyans Enhanced
+<div align="center">
 
-Work-in-progress "Enhanced" port: static recompilation of the Nintendo DS game *Dragon Ball Z: Attack of the Saiyans* (EU, game code `BRPP`) into a native Windows build, with extra features (higher resolution, widescreen, quality-of-life options, mod support). Same idea as Sackchief's DQIX project, applied to this game.
+# Dragon Ball Z: Attack of the Saiyans Enhanced
 
-## Legal / ROMs
-- **No ROM or game asset is ever committed.** `*.nds`, `rom/`, `extracted/` and saves are git-ignored.
-- Put your own dump at `rom/Dragon Ball Z - Attack of the Saiyans (EU).nds`. Everything is extracted and built locally from it.
-- Code and docs are MIT licensed (see [LICENSE](LICENSE)); the game itself is not covered.
+**The Nintendo DS game as a native Windows program, built on your PC from your own cartridge dump.**
+
+[![Release](https://img.shields.io/github/v/release/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced?style=flat-square&color=2b6cb0&include_prereleases)](https://github.com/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced/total?style=flat-square&color=2f855a)](https://github.com/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-718096?style=flat-square)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-4a5568?style=flat-square)](#install)
+[![Status](https://img.shields.io/badge/status-work%20in%20progress-b7791f?style=flat-square)](docs/ROADMAP.md)
+[![Written in](https://img.shields.io/badge/written%20in-C%20%2B%20Rust-b7791f?style=flat-square)](#how-it-works)
+
+[Download](https://github.com/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced/archive/refs/heads/main.zip) &nbsp;|&nbsp; [Install](#install) &nbsp;|&nbsp; [Playing](#playing) &nbsp;|&nbsp; [Status](#status) &nbsp;|&nbsp; [How it works](#how-it-works) &nbsp;|&nbsp; [Roadmap](docs/ROADMAP.md)
+
+</div>
+
+---
+
+A static recompilation of *Dragon Ball Z: Attack of the Saiyans* (Europe, game code `BRPP`): the game's own ARM code is translated to C and compiled for your PC, with a modern window around it. The same idea as the DQIX Enhanced project, applied to this game. Higher resolution, widescreen, cheats and mods are on the [roadmap](docs/ROADMAP.md).
+
+| | |
+|---|---|
+| **Native window** | Dark SDL3 window with a menu bar, 60 fps, stacked or side by side screens, fullscreen, integer scaling, screenshots, fast forward. |
+| **One-click installer** | `Install.bat` walks you through ROM, folder and shortcuts, installs the free build tools if they are missing and builds the game for you. No console windows. |
+| **Your saves** | The save file is kept next to the game; export and import it from the *Game* menu (`.sav` and DeSmuME `.dsv`). |
+| **The game's own icon** | Window, shortcuts and the program use the DS title icon, read from your ROM. |
+| **Playable so far** | Title screen, intro, Gohan's house, Master Roshi, the Kame House island, the menu and save points. Battles are next. |
+
+The ROM and everything extracted from it are never part of this repository.
+
+## Install
+
+You need a Windows 10 or 11 PC (64-bit), about 6 GB free, an internet connection, and a `.nds` file made from **your own** *Dragon Ball Z: Attack of the Saiyans* (Europe) cartridge. The game is not included and this project cannot give it to you.
+
+1. Download the project: **[main.zip](https://github.com/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced/archive/refs/heads/main.zip)** (or a release zip once there is one) and extract it.
+2. Double-click **`Install.bat`**.
+3. Pick your ROM, the folder to install into and the shortcuts. The first install takes **10 to 20 minutes** (the build tools are installed once); Windows may ask for permission, choose **Yes**.
+4. Press **Play now**.
+
+If Windows says **"Windows protected your PC"**: **More info**, then **Run anyway**.
+
+To remove everything use the *Uninstall* shortcut (or *Apps > Installed apps*). It can keep your save and settings.
+
+## Playing
+
+| Keys | |
+|---|---|
+| Arrow keys | D-pad |
+| X / Z | A / B |
+| S / A | X / Y |
+| Q / W | L / R |
+| Enter / Right Shift | Start / Select |
+| Mouse | Touch screen |
+| Tab | Fast forward |
+| P | Pause |
+| F2 / F3 / F9 / F11 | Layout / window size / swap screens / fullscreen |
+| F12 | Screenshot |
+| F1 | Shows this list in the game |
+
+Everything else is in the menu bar. Saves, settings and screenshots are in the game folder (*Game > Open the game folder*). *Game > Export save file...* and *Import save file...* move your progress between PCs or from an emulator.
 
 ## Status
-The lifted ARM9+ARM7 code boots the real game to the title screen (3D logo) and into the intro in a 60 fps SDL3 window (see [docs/ANALYSIS.md](docs/ANALYSIS.md)). Install with `Install.bat` (builds everything from your ROM), or by hand: `scripts\build.bat` (needs the SDL3 VC dev package, `SDL3_DIR`), then run `build\dbz.exe extracted "rom\<file>.nds"` (arrows, Z/X = B/A, A/S = Y/X, Q/W = L/R, Enter = Start, Backspace = Select, mouse = touch, Tab = fast forward, F12 = screenshot). roadmap in [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Tools
-- `tools/ndsx` – reads the ROM locally, prints header info and extracts `arm9.bin`, `arm7.bin` and the file system to `extracted/`.
-  ```
-  cargo run --release -p ndsx -- "rom/Dragon Ball Z - Attack of the Saiyans (EU).nds"
-  ```
-  Requires the Rust MSVC toolchain plus Visual Studio Build Tools (C++ workload).
+Work in progress. The full list, what is verified and what is next is in the **[roadmap](docs/ROADMAP.md)**.
+
+| Area | State |
+|---|---|
+| Boot, 2D and 3D rendering, input, touch | Working |
+| Audio | Working, checked by numbers only (not by ear yet) |
+| Saves (in game, export, import) | Working |
+| Installer, uninstaller | Working |
+| Battles, all later chapters | Not tested yet |
+| 3D extras (toon, fog, edge marking, anti-aliasing) | Missing |
+| USA version, cheats, gamepad, hi-res, widescreen | Planned |
+
+## How it works
+
+```
+your ROM --ndsx--> arm9.bin, arm7.bin, files --armlift--> C code --clang--> dbz.exe
+```
+
+- **`tools/ndsx`** reads your ROM and extracts the two CPU programs, the file system and the title icon.
+- **`tools/armlift`** turns every ARM basic block of both CPUs into a C function.
+- **`src/core`** is the console around that code: memory bus, interrupts, DMA, 2D engines, 3D geometry engine and rasterizer, 16 channel audio, game card and save memory.
+- **`src/app`** is the SDL3 window, menu, settings and input.
+
+Details and findings: [docs/ANALYSIS.md](docs/ANALYSIS.md).
+
+## Building by hand
+
+```
+cargo run --release -p ndsx -- "rom/Dragon Ball Z - Attack of the Saiyans (EU).nds"
+scripts\build.bat
+build\dbz.exe extracted "rom\Dragon Ball Z - Attack of the Saiyans (EU).nds"
+```
+
+Needs Rust (MSVC), the Visual Studio C++ build tools, LLVM (clang) and the SDL3 VC development package (`SDL3_DIR`, or `deps\sdl3`). `Install.bat` does all of this for you.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `Install.bat` | Starts the installer |
+| `src/core`, `src/app` | Runtime and front end |
+| `tools/` | `ndsx` and `armlift` (Rust) |
+| `installer/` | Wizard, build driver, uninstaller |
+| `scripts/` | `build.bat` |
+| `docs/` | Roadmap and analysis notes |
 
 ## ROM facts
+
 | | |
 |---|---|
 | Title / code | `DB KAI RPG` / `BRPP` (EU), maker `AF` |
@@ -25,3 +117,7 @@ The lifted ARM9+ARM7 code boots the real game to the title screen (3D logo) and 
 | ARM7 | file offset 0xA7400, entry/load 0x02380000, size 0x27124 |
 | FNT / FAT | 0xCE600 (96879 B) / 0xE6200 (56080 B) |
 | ROM size | 128 MiB |
+
+## Legal
+
+Code and documentation are [MIT licensed](LICENSE). *Dragon Ball Z: Attack of the Saiyans* belongs to its owners (Bandai Namco, Toei Animation, Shueisha, Bird Studio). No ROM, game asset or extracted file is ever committed; you build from a cartridge you own. This is an unofficial fan project.

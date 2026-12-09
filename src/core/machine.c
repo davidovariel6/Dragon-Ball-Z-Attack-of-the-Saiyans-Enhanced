@@ -253,7 +253,7 @@ static uint8_t ee_byte(uint8_t in, int last) {
     else if (ee_cmd == 0x03 || ee_cmd == 0x02) {
         if (ee_step <= 2) { ee_addr = (ee_addr << 8) | in; ee_step++; out = 0xFF; }
         else if (ee_cmd == 0x03) { out = eeprom[ee_addr & (EE_SIZE - 1)]; ee_addr++; }
-        else if (ee_wel) { uint32_t pg = ee_addr & ~0x7Fu; eeprom[ee_addr & (EE_SIZE - 1)] = in; ee_addr = pg | ((ee_addr + 1) & 0x7F); ee_dirty = 1; }
+        else if (ee_wel) { static int lg = -1; if (lg < 0) lg = getenv("DBZ_EELOG") != NULL; if (lg && ee_addr % 128 == 0) fprintf(stderr, "[eeprom] write page %04X clock %llu\n", ee_addr, (unsigned long long)machine_clock); uint32_t pg = ee_addr & ~0x7Fu; eeprom[ee_addr & (EE_SIZE - 1)] = in; ee_addr = pg | ((ee_addr + 1) & 0x7F); ee_dirty = 1; }
     }
     if (last) { if (ee_cmd == 0x02) ee_wel = 0; ee_step = 0; }
     return out;
