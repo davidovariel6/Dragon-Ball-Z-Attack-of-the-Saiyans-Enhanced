@@ -1,6 +1,6 @@
 //! ndsx: local NDS ROM reader. Never uploads or copies the ROM anywhere;
 //! extraction goes to `extracted/` which is git-ignored.
-use std::{env, fs, path::{Path, PathBuf}, process::exit};
+use std::{env, fs, path::{Component, Path, PathBuf}, process::exit};
 
 fn u32le(d: &[u8], o: usize) -> u32 { u32::from_le_bytes(d[o..o + 4].try_into().unwrap()) }
 fn u16le(d: &[u8], o: usize) -> u16 { u16::from_le_bytes(d[o..o + 2].try_into().unwrap()) }
@@ -20,6 +20,16 @@ fn walk(rom: &[u8], fnt: &[u8], fat: &[u8], dir_id: u16, path: &Path, out: &mut 
         let len = (t & 0x7F) as usize;
         let name = String::from_utf8_lossy(&fnt[p..p + len]).into_owned();
         p += len;
+        // Names come from the ROM (untrusted): reject anything that could escape `path`.
+        let comps: Vec<_> = Path::new(&name).components().collect();
+        if name.is_empty()
+            || name.contains(['/', '\\', '\0', ':'])
+            || comps.len() != 1
+            || !matches!(comps[0], Component::Normal(_))
+        {
+            eprintln!("unsafe file name in ROM: {name:?}");
+            exit(1);
+        }
         let target = path.join(&name);
         if t & 0x80 != 0 {
             let sub = u16le(fnt, p);
