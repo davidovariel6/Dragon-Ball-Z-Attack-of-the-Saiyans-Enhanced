@@ -153,3 +153,14 @@ Needs Rust (MSVC), the Visual Studio C++ build tools, LLVM (clang) and the SDL3 
 - **Third-party software** is downloaded by the installer from its official place and is not part of this repository: SDL3 ([zlib license](https://github.com/libsdl-org/SDL/blob/main/LICENSE.txt)), the Visual Studio C++ build tools, Rust and LLVM (installed with `winget`). The cheat codes in `src/app/cheats_db.c` (52 codes for this game) are plain Action Replay numbers taken from a community cheat database; nobody needs the database file itself, and it is not part of this repository (`tools/cheatdb/embed.py` is the one-time converter).
 - The tools only read data that is not copy protected (they do not decrypt or circumvent anything).
 - This is not legal advice. Copyright law differs between countries; check what applies to you before you use the project.
+
+## Credits
+
+Big thanks to **[sackchief](https://github.com/sackchief)** and his **[DQIX Enhanced](https://github.com/sackchief/dqix-enhanced)** project (the Dragon Quest IX recompilation). It was the model this project orients itself on; no code of it is used here, but these ideas and features were taken from it as a guide:
+
+- the whole approach: recompile the game's own ARM code to C and build it on your PC from your own cartridge dump, with a modern window around it;
+- **Classic and Enhanced mode** (exact DS picture, or hi-res 3D with smooth textures) and the **widescreen layouts**;
+- **HD text**: redrawing the game's letters with a TrueType font at full resolution, and the idea of "labels" for text that is a picture;
+- the **cheats menu**, **save slots**, the in-window **update check** and the bug report / Discord entries in the menu.
+
+If you like this project, have a look at his too.
