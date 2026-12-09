@@ -1,0 +1,15 @@
+# ROMs must NEVER be committed or pushed
+*.nds
+*.dsi
+*.srl
+*.sav
+*.dsv
+rom/
+roms/
+# extracted game assets / build output
+extracted/
+build/
+out/
+*.o
+*.obj
+target/

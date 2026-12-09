@@ -1,0 +1,8 @@
+[package]
+name = "ndsx"
+version = "0.1.0"
+edition = "2021"
+description = "Reads a Nintendo DS ROM locally: header info and extraction of ARM9/ARM7 binaries and the file system"
+license = "MIT"
+
+[dependencies]
