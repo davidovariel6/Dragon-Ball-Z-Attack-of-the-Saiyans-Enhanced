@@ -15,3 +15,12 @@ pushd build\objc && clang -O1 -w -c -I ..\..\runtime ..\..\runtime\cpu.c ..\..\r
 popd
 clang build\obj9\*.o build\obj7\*.o build\objc\*.o -o build\boot.exe || exit /b 1
 echo built build\boot.exe
+rem SDL3 front end (build\dbz.exe); set SDL3_DIR to the SDL3 VC dev package (contains include\ and lib\x64\)
+if "%SDL3_DIR%"=="" set SDL3_DIR=%USERPROFILE%\source\SDL3\SDL3-3.4.22
+if not exist "%SDL3_DIR%\include\SDL3\SDL.h" ( echo SDL3_DIR not found, skipping dbz.exe & exit /b 0 )
+if not exist build\objf mkdir build\objf
+pushd build\objf && clang -O1 -w -c -I ..\..\runtime -I "%SDL3_DIR%\include" ..\..\runtime\front.c || exit /b 1
+popd
+clang build\obj9\*.o build\obj7\*.o build\objc\cpu.o build\objc\machine.o build\objc\render.o build\objf\front.o -L "%SDL3_DIR%\lib\x64" -lSDL3 -o build\dbz.exe || exit /b 1
+copy /y "%SDL3_DIR%\lib\x64\SDL3.dll" build\ >nul
+echo built build\dbz.exe

@@ -8,7 +8,7 @@ Work-in-progress "Enhanced" port: static recompilation of the Nintendo DS game *
 - Code and docs are MIT licensed (see [LICENSE](LICENSE)); the game itself is not covered.
 
 ## Status
-The lifted ARM9+ARM7 code boots the real game to the logo screens (see [docs/ANALYSIS.md](docs/ANALYSIS.md)). Build: `build_runtime.bat`; roadmap in [docs/ROADMAP.md](docs/ROADMAP.md).
+The lifted ARM9+ARM7 code boots the real game to the title menu in a 60 fps SDL3 window (see [docs/ANALYSIS.md](docs/ANALYSIS.md)). Build: `build_runtime.bat` (needs the SDL3 VC dev package, `SDL3_DIR`); run `build\dbz.exe extracted "rom\<file>.nds"` (arrows, Z/X = B/A, A/S = Y/X, Q/W = L/R, Enter = Start, Backspace = Select, mouse = touch, Tab = fast forward, F12 = screenshot). roadmap in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Tools
 - `tools/ndsx` – reads the ROM locally, prints header info and extracts `arm9.bin`, `arm7.bin` and the file system to `extracted/`.

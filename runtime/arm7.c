@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <math.h>
 #include "thumb.h"
 
 CpuCtx arm7_ctx;
@@ -14,7 +15,8 @@ static void unmapped(const char *what, uint32_t a, uint32_t v) {
 }
 
 /* ---- host input state (touch screen), set by the front end ---- */
-int touch_down; int touch_x, touch_y;                            /* screen coordinates 0..255 / 0..191 */
+int touch_down; int touch_x, touch_y;
+uint16_t host_keys, host_ext;                            /* screen coordinates 0..255 / 0..191 */
 
 /* ---- firmware flash image (user settings are read by the SDK at boot) ---- */
 static uint8_t fw[0x40000];
@@ -41,9 +43,22 @@ static void fw_build(void) {
     }
 }
 
+/* ---- BIOS tables (SWI 0x1A-0x1C return pointers into BIOS ROM). We have no BIOS image, so the tables are regenerated:
+   sine = quarter wave (64 x u16), pitch = 2^(i/768) fractional part (768 x u16), volume = ~90 dB curve (724 x u8, approximation). ---- */
+static uint8_t bios7[0x4000];
+#define BIOS_SINE 0x1000u
+#define BIOS_PITCH 0x1100u
+#define BIOS_VOLUME 0x1800u
+static void bios_tables(void) {
+    for (int i = 0; i < 64; i++) { uint16_t v = (uint16_t)lround(sin(i * 3.14159265358979323846 / 128.0) * 32768.0); memcpy(bios7 + BIOS_SINE + 2 * i, &v, 2); }
+    for (int i = 0; i < 768; i++) { uint16_t v = (uint16_t)lround((pow(2.0, i / 768.0) - 1.0) * 65536.0); memcpy(bios7 + BIOS_PITCH + 2 * i, &v, 2); }
+    for (int i = 0; i < 724; i++) bios7[BIOS_VOLUME + i] = (uint8_t)lround(127.0 * pow(10.0, (i - 723) * 90.0 / 723.0 / 20.0));
+}
+
 /* ---- memory map ---- */
 static uint8_t *mem_ptr(uint32_t a) {
     switch (a >> 24) {
+    case 0x00: return a < 0x4000 ? bios7 + a : NULL;
     case 0x02: return ram + (a & 0x3FFFFF);
     case 0x03:
         if (a >= 0x03800000u) return wram7 + (a & 0xFFFF);
@@ -126,8 +141,8 @@ static uint32_t io_read(uint32_t a, int size) {
     if (off >= sizeof io7) return 0;
     if ((off & ~1u) == 0x006) return rt_line();
     if ((off & ~1u) == 0x004) return (rt_line() >= 192 && rt_line() != 262 ? 1u : 0u) | (io7[4] & 0xB8);
-    if (off == 0x130) return 0x03FF;                             /* KEYINPUT: nothing pressed */
-    if (off == 0x136) return 0x007F;                             /* EXTKEYIN: pen up, lid open */
+    if (off == 0x130) return 0x03FF & ~host_keys;                /* KEYINPUT (active low) */
+    if (off == 0x136) return 0x007F & ~(host_ext & 3) & ~(touch_down ? 0x40 : 0);   /* EXTKEYIN: X/Y, pen, lid open */
     if (off == 0x138) return rtc_io(0, 0);
     if (off == 0x180 && size >= 2) return ipc_sync_read(1);
     if (off == 0x184 && size >= 2) return ipc_fifocnt_read(1);
@@ -244,12 +259,15 @@ void a7_swi(Cpu *c, uint32_t num) {
         uint32_t fv = 0; if (fill) fv = w32 ? a7_rd32(src) : a7_rd16(src);
         for (uint32_t i = 0; i < n; i++) { if (w32) a7_wr32(dst + i * 4, fill ? fv : a7_rd32(src + i * 4)); else a7_wr16(dst + i * 2, fill ? fv : a7_rd16(src + i * 2)); }
         break; }
+    case 0x1A: R[0] = BIOS_SINE; break;                            /* GetSineTable */
+    case 0x1B: R[0] = BIOS_PITCH; break;                           /* GetPitchTable */
+    case 0x1C: R[0] = BIOS_VOLUME; break;                          /* GetVolumeTable */
     default: fprintf(stderr, "[swi] unimplemented ARM7 BIOS call %#x at lr=%08X\n", num >> 16, R[14]); exit(4);
     }
 }
 
 void arm7_init(void) {
-    fw_build();
+    fw_build(); bios_tables();
     cpu_init(&arm7_ctx, "arm7", 1, arm7_regions, ARM7_NREGIONS, 0x02380000u);
     arm7_ctx.io = io7; arm7_ctx.rd32 = a7_rd32; arm7_ctx.wr32 = a7_wr32; arm7_ctx.thumb = thumb_exec;
     arm7_ctx.irq_vec_addr = 0x0380FFFCu; arm7_ctx.bios_flag_addr = 0x0380FFF8u;

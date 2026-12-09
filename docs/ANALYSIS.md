@@ -105,3 +105,9 @@ What it took beyond the earlier ARM9-only boot:
 - Discovery fixes in armlift: `mov lr, pc` / `ldr lr, =x` / `add lr, pc, #n` return points, code after computed jumps (unrolled libgcc division), jump tables, pointer scan to fixpoint, ARM9 code limited to < 0x02093000, ARM7 regions (crt0, WRAM 0x037F8000 block, main-RAM block 0x027E0000).
 - Debug helpers (env vars): `DBZ_BREAK9/7=<hexpc>`, `DBZ_WATCH=<hexaddr>` (ARM9 read watchpoint), `DBZ_FIND=<string>` (search main RAM), `DBZ_FINDV=<hexbytes>` (search VRAM/palette), `DBZ_LAYERS=<hex mask>`, `DBZ_SHOT=<prefix>`.
 Not yet: 3D geometry engine, window/blend/mosaic effects, ext-palette corner cases, audio output (ARM7 sound registers are stored only), input, a real window/frame pacing.
+
+## Milestone 2026-12-09 (2): SDL3 window, input, title menu
+- `runtime/front.c` (`build\dbz.exe`): SDL3 window (256x384 logical, letterboxed), keyboard -> KEYINPUT/EXTKEYIN (read by both CPUs), mouse -> touch (SPI touch controller + EXTKEYIN pen bit), pacing to 59.83 Hz, Tab = fast forward, F12 = screenshot, window title shows fps (`DBZ_PROF=1` prints emu/render ms per frame). Save file defaults to `saves/dbz.sav`.
+- Renderer perf: `getenv` calls inside the per-pixel loops cost ~95 ms/frame; env vars are now read once (render ~1.8 ms/frame, emulation ~0.3 ms/frame).
+- ARM7 BIOS calls 0x1A/0x1B/0x1C (GetSine/Pitch/VolumeTable) are served from regenerated tables at BIOS addresses 0x1000-0x1AD4 (no BIOS image; the volume table is an approximation, matters once audio is emulated). The sound engine needs them right after the logos.
+- Result: the real game now reaches the title menu ("New Game" / "Continue") on the bottom screen after ~1500 frames. The top screen stays empty (3D layer not implemented yet).

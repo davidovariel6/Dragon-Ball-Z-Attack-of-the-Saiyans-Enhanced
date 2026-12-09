@@ -52,6 +52,7 @@ static uint32_t io_read(uint32_t a, int size) {
         uint32_t w = timers_read(0, off & ~3u) | (timers_read(0, (off & ~3u) + 2) << 16);
         return (w >> ((off & 3) * 8)) & (size == 4 ? 0xFFFFFFFFu : size == 2 ? 0xFFFFu : 0xFFu);
     }
+    if (off == 0x130) return 0x03FF & ~host_keys;
     if (off == 0x247) return wramcnt;
     if (off == 0x204 && size >= 2) return exmemcnt;
     uint32_t v = 0; memcpy(&v, io9 + off, size); return v;

@@ -6,6 +6,7 @@
 void rt_video_state(const uint8_t **io, const uint8_t **pal, const uint8_t **vram, const uint8_t **oam);
 
 static const uint8_t *g_io, *g_pal, *g_vram, *g_oam;
+static int dbg_on, env_ready; static uint32_t layer_mask = 0xFFFFFFFFu;   /* DBZ_DBG / DBZ_LAYERS, read once */
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 static uint32_t rd32l(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
 static uint32_t rgb(uint16_t c) { uint32_t r = (c & 31) << 3, g = ((c >> 5) & 31) << 3, b = ((c >> 10) & 31) << 3; return (r << 16) | (g << 8) | b; }
@@ -86,7 +87,7 @@ static void draw_ext_bg(Px *line, int y, int eng, int n, uint16_t cnt, uint32_t 
             uint16_t e = rd16(g_vram + base + sbase + 2 * ((py / 8) * (dim / 8) + px / 8));
             int tile = e & 0x3FF, fx = px & 7, fy = py & 7; if (e & 0x400) fx = 7 - fx; if (e & 0x800) fy = 7 - fy;
             int idx = g_vram[base + cbase + tile * 64 + fy * 8 + fx];
-            if (idx) { col = rgb(bg_color(eng, dispcnt, n, cnt, e >> 12, idx, 1)); set = 1; if (getenv("DBZ_DBG") && y == 96 && x == 128) fprintf(stderr, "[render] eng %d bg%d e=%04X idx=%d pal=%d col=%06X extpal=%p\n", eng, n, e, idx, e >> 12, col, (const void *)extpal_ptr(eng, 0, 3 * 0x2000 + (e >> 12) * 0x200 + idx * 2)); }
+            if (idx) { col = rgb(bg_color(eng, dispcnt, n, cnt, e >> 12, idx, 1)); set = 1; if (dbg_on && y == 96 && x == 128) fprintf(stderr, "[render] eng %d bg%d e=%04X idx=%d pal=%d col=%06X extpal=%p\n", eng, n, e, idx, e >> 12, col, (const void *)extpal_ptr(eng, 0, 3 * 0x2000 + (e >> 12) * 0x200 + idx * 2)); }
         }
         if (set && (!line[x].set || prio <= line[x].prio)) { line[x].col = col; line[x].prio = (uint8_t)prio; line[x].set = 1; }
     }
@@ -138,7 +139,7 @@ static void render_engine(uint32_t *fb, int eng) {
             for (int pri = 3; pri >= 0; pri--) {
                 for (int n = 3; n >= 0; n--) {
                     if (!((dispcnt >> (8 + n)) & 1)) continue;
-                    { const char *lm = getenv("DBZ_LAYERS"); if (lm && !((strtoul(lm, 0, 16) >> n) & 1)) continue; }
+                    if (!((layer_mask >> n) & 1)) continue;
                     uint16_t cnt = rd16(g_io + regb + 8 + 2 * n);
                     if ((cnt & 3) != pri) continue;
                     int bgmode = dispcnt & 7;
@@ -149,24 +150,31 @@ static void render_engine(uint32_t *fb, int eng) {
                     else draw_text_bg(line, y, eng, n, cnt, dispcnt);
                 }
             }
-            { const char *lm = getenv("DBZ_LAYERS"); if ((dispcnt >> 12) & 1 && (!lm || ((strtoul(lm, 0, 16) >> 4) & 1))) draw_obj(line, y, eng, dispcnt); }
+            if (((dispcnt >> 12) & 1) && ((layer_mask >> 4) & 1)) draw_obj(line, y, eng, dispcnt);
         }
         for (int x = 0; x < 256; x++) fb[y * 256 + x] = (mode == 0) ? 0xFFFFFF : (line[x].set ? line[x].col : back);
     }
 }
 
-void rt_dump_screens(const char *prefix) {
+/* Renders both engines into XRGB8888 buffers of 256x192; top/bottom follow POWCNT1. */
+void rt_render_screens(uint32_t *top, uint32_t *bottom) {
     rt_video_state(&g_io, &g_pal, &g_vram, &g_oam);
+    if (!env_ready) { env_ready = 1; dbg_on = getenv("DBZ_DBG") != NULL; if (getenv("DBZ_LAYERS")) layer_mask = (uint32_t)strtoul(getenv("DBZ_LAYERS"), 0, 16); }
     static uint32_t a[256 * 192], b[256 * 192];
     render_engine(a, 0); render_engine(b, 1);
     uint32_t powcnt = rd16(g_io + 0x304);
-    uint32_t *top = (powcnt & 0x8000) ? a : b, *bot = (powcnt & 0x8000) ? b : a;
+    memcpy(top, (powcnt & 0x8000) ? a : b, sizeof a); memcpy(bottom, (powcnt & 0x8000) ? b : a, sizeof a);
+}
+
+void rt_dump_screens(const char *prefix) {
+    static uint32_t top[256 * 192], bot[256 * 192];
+    rt_render_screens(top, bot);
     char name[600];
     for (int s = 0; s < 2; s++) {
         snprintf(name, sizeof name, "%s_%s.ppm", prefix, s ? "bottom" : "top");
         FILE *f = fopen(name, "wb"); if (!f) continue;
         fprintf(f, "P6\n256 192\n255\n");
-        uint32_t *src = s ? bot : top;
+        const uint32_t *src = s ? bot : top;
         for (int i = 0; i < 256 * 192; i++) { fputc((src[i] >> 16) & 255, f); fputc((src[i] >> 8) & 255, f); fputc(src[i] & 255, f); }
         fclose(f);
     }

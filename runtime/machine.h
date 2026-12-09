@@ -66,5 +66,8 @@ void arm9_init(void); void arm7_init(void);
 extern CpuCtx arm9_ctx, arm7_ctx;
 uint8_t *rt_ram(void);
 void rt_dump_state(void);
+void rt_render_screens(uint32_t *top, uint32_t *bottom);
+extern uint16_t host_keys, host_ext;       /* front end input: KEYINPUT bits 0-9 (1 = pressed), EXTKEYIN bits 0-1 = X/Y */
+extern int touch_down, touch_x, touch_y;
 void rt_card_set_rom(FILE *f);
 void rt_load_firmware(const char *path);
