@@ -73,6 +73,11 @@ fn main() {
                     while in_code(t) && (word(&d, t) & 0x0F00_0000) == 0x0A00_0000 && t < ad + 8 + 4 * 512 {
                         leaders.insert(t); work.push(t); t += 4;
                     }
+                    // bounded table (`cmp rX, #n` before the jump): every slot 0..=n is an entry, even non-branch ones such as `pop {.., pc}`
+                    let pw = word(&d, ad - 4);
+                    if (pw & 0x0FF0_F000) == 0x0350_0000 && (pw & 0xF00) == 0 {
+                        for k in 0..=(pw & 0xFF) { let e = ad + 8 + 4 * k; if in_code(e) && e < ad + 8 + 4 * 512 { leaders.insert(e); work.push(e); } }
+                    }
                 }
                 // `mov lr, pc` / `add lr, pc, #n`: the instruction two words ahead is a return point of an indirect call
                 if (w & 0x0FFF_FFFF) == 0x01A0_E00F { leaders.insert(ad + 8); work.push(ad + 8); }

@@ -28,10 +28,10 @@ int main(int argc, char **argv) {
     { extern uint32_t watch_lo, watch_hi; if (getenv("DBZ_WATCH")) { watch_lo = (uint32_t)strtoul(getenv("DBZ_WATCH"), 0, 16); watch_hi = watch_lo + 4; } }
     fprintf(stderr, "loaded arm9 %zu bytes, arm7 %zu bytes; running %llu frames\n", n9, n7, frames);
     /* scripted input for headless tests: DBZ_INPUT="frame:keymask:frames,..." (keymask hex: KEYINPUT bits 0-9, bits 10/11 = X/Y); DBZ_TOUCH="frame:x:y:frames,..." */
-    struct { unsigned long long f; unsigned m, n; } inp[32]; int ninp = 0;
-    if (getenv("DBZ_INPUT")) { char *t = strdup(getenv("DBZ_INPUT")); for (char *s = strtok(t, ","); s && ninp < 32; s = strtok(NULL, ",")) { unsigned long long f; unsigned m, n; if (sscanf(s, "%llu:%x:%u", &f, &m, &n) == 3) { inp[ninp].f = f; inp[ninp].m = m; inp[ninp].n = n; ninp++; } } }
-    struct { unsigned long long f; int x, y; unsigned n; } tch[32]; int ntch = 0;
-    if (getenv("DBZ_TOUCH")) { char *t = strdup(getenv("DBZ_TOUCH")); for (char *s = strtok(t, ","); s && ntch < 32; s = strtok(NULL, ",")) { unsigned long long f; int x, y; unsigned n; if (sscanf(s, "%llu:%d:%d:%u", &f, &x, &y, &n) == 4) { tch[ntch].f = f; tch[ntch].x = x; tch[ntch].y = y; tch[ntch].n = n; ntch++; } } }
+    struct { unsigned long long f; unsigned m, n; } inp[512]; int ninp = 0;
+    if (getenv("DBZ_INPUT")) { char *t = strdup(getenv("DBZ_INPUT")); for (char *s = strtok(t, ","); s && ninp < 512; s = strtok(NULL, ",")) { unsigned long long f; unsigned m, n; if (sscanf(s, "%llu:%x:%u", &f, &m, &n) == 3) { inp[ninp].f = f; inp[ninp].m = m; inp[ninp].n = n; ninp++; } } }
+    struct { unsigned long long f; int x, y; unsigned n; } tch[512]; int ntch = 0;
+    if (getenv("DBZ_TOUCH")) { char *t = strdup(getenv("DBZ_TOUCH")); for (char *s = strtok(t, ","); s && ntch < 512; s = strtok(NULL, ",")) { unsigned long long f; int x, y; unsigned n; if (sscanf(s, "%llu:%d:%d:%u", &f, &x, &y, &n) == 4) { tch[ntch].f = f; tch[ntch].x = x; tch[ntch].y = y; tch[ntch].n = n; ntch++; } } }
     FILE *wav = getenv("DBZ_WAV") ? fopen(getenv("DBZ_WAV"), "wb") : NULL; uint32_t wav_bytes = 0;     /* DBZ_WAV=file.wav: dump the audio */
     if (wav) { uint8_t h[44] = { 0 }; fwrite(h, 1, 44, wav); }
     for (unsigned long long line = 0; line < frames * 263; line++) {
