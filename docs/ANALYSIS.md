@@ -35,3 +35,16 @@ Top-level dirs: `btl` (battle), `ef` (effects), `etc`, `fld` (field/world), `men
 2. Reverse the file loader (`FS_` path reads) to see which formats the code decodes and where decompression lives (`dIMP`/`dMAP`/`dCHR` look LZ-style).
 3. Decode `SB` bytecode (header: version 1, count, offsets) and `dIMG` to get first rendered assets for the runtime.
 4. Check whether `.evd`/`.esd` pairs are event timelines referenced by `SB`.
+
+## ARM9 function map (addresses in the 0x02000000 image; tools: `tools/analysis/xrefs.py`, `dis.py`, need `pip install capstone`)
+Usage: `python -I tools/analysis/xrefs.py extracted/arm9.bin "bdat" ".sb"` / `python -I tools/analysis/dis.py extracted/arm9.bin 0x2013054 40`.
+- 1528 ARM `push {..,lr}` function starts in the static image (Thumb not surveyed yet; the engine code looks pure ARM so far).
+- `0x020033CC` printf-style formatter (`sprintf(buf, fmt, ...)`), used to build paths like `btl/bdat/%s/bdat.bin`.
+- `0x0200819C` `load_file(path, dest, size, flags)`: opens via `0x02007ED8` into a 0x5C-byte file object (type 1 = ROM/FS file, 3 = memory), reads via `0x020080B0`. Wrappers: `0x020082C0` (load whole file, e.g. dest 0x02200000, size -1) and `0x020082D0`.
+  This is the single choke point for asset I/O, so the recomp can replace it with a host file loader instead of emulating the cart/FS hardware.
+- `0x02013054` / `0x02019EC8` load `btl/bdat/<lang>/bdat.bin`; `0x0200B7A8` initialises SDAT sound (`/snd/sound_data.sdat`); `0x02009A94` loads `latin0.fnt`/`latin1.fnt`; `0x020381B4`/`0x02038278`/`0x0204B574` load `.sb` scripts.
+- A large data table at ~0x0209B000–0x0209E000 lists asset paths (battle maps, combo scripts, character models).
+- Main memory buffer at 0x02200000 is used as the big asset staging area.
+
+## Next
+Find the decompressor(s) used for `dIMP`/`dMAP`/`dCHR` (look for LZ-style loops near the loaders), the `SB` bytecode interpreter (dispatch table), and the main loop / VBlank handler (entry 0x02000800).
