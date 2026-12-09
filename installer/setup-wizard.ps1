@@ -82,10 +82,10 @@ function Add-Shortcuts([string]$Dest, [bool]$Desktop, [bool]$StartMenu) {
         $sm = Join-Path ([Environment]::GetFolderPath('Programs')) $ShortName
         New-Item -ItemType Directory -Force -Path $sm | Out-Null
         New-Shortcut (Join-Path $sm "$ShortName.lnk") $exe '' $game "$exe,0" "Play $AppName"
-        New-Shortcut (Join-Path $sm 'Save files.lnk') $game '' $game '' 'The folder with your save file, settings and screenshots'
+        New-Shortcut (Join-Path $sm 'Save files.lnk') $game '' $game "$exe,0" 'The folder with your save file, settings and screenshots'
         $ps = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
         $ws = Join-Path $env:windir 'System32\wscript.exe'
-        New-Shortcut (Join-Path $sm "Uninstall $ShortName.lnk") $ws "`"$(Join-Path $Dest 'installer\launch-hidden.vbs')`" `"$(Join-Path $Dest 'installer\uninstall.ps1')`"" $Dest '' "Remove $AppName"
+        New-Shortcut (Join-Path $sm "Uninstall $ShortName.lnk") $ws "`"$(Join-Path $Dest 'installer\launch-hidden.vbs')`" `"$(Join-Path $Dest 'installer\uninstall.ps1')`"" $Dest "$exe,0" "Remove $AppName"
     }
 }
 function Register-Uninstall([string]$Dest) {

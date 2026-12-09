@@ -28,6 +28,11 @@ if not exist "%SDL3_DIR%\include\SDL3\SDL.h" ( echo SDL3_DIR not found, skipping
 if not exist build\objf mkdir build\objf
 pushd build\objf && clang -O1 -w -c -I ..\..\src\core -I ..\..\src\app -I "%SDL3_DIR%\include" ..\..\src\app\front.c ..\..\src\app\settings.c ..\..\src\app\menu_items.c ..\..\src\app\menu_win32.c || exit /b 1
 popd
-clang -Xlinker /SUBSYSTEM:WINDOWS -Xlinker /ENTRY:mainCRTStartup build\obj9\*.o build\obj7\*.o build\objc\cpu.o build\objc\machine.o build\objc\render.o build\objc\gx.o build\objc\audio.o build\objf\*.o -L "%SDL3_DIR%\lib\x64" -lSDL3 -luser32 -lgdi32 -ldwmapi -lshell32 -lcomdlg32 -o build\dbz.exe || exit /b 1
+set RES=
+if exist extracted\icon.ico (
+  > build\app.rc echo 1 ICON "..\\extracted\\icon.ico"
+  pushd build && llvm-rc /FO app.res app.rc && popd && set RES=build\app.res
+)
+clang -Xlinker /SUBSYSTEM:WINDOWS -Xlinker /ENTRY:mainCRTStartup build\obj9\*.o build\obj7\*.o build\objc\cpu.o build\objc\machine.o build\objc\render.o build\objc\gx.o build\objc\audio.o build\objf\*.o %RES% -L "%SDL3_DIR%\lib\x64" -lSDL3 -luser32 -lgdi32 -ldwmapi -lshell32 -lcomdlg32 -o build\dbz.exe || exit /b 1
 copy /y "%SDL3_DIR%\lib\x64\SDL3.dll" build\ >nul
 echo built build\dbz.exe

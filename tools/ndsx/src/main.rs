@@ -70,4 +70,35 @@ fn main() {
     let mut n = 0;
     walk(&rom, fnt, fat, 0xF000, &out.join("data"), &mut n);
     println!("extracted {n} files to {}", out.display());
+    let bn = u32le(&rom, 0x68) as usize;                                   // banner: 32x32 4bpp icon at +0x20, BGR555 palette at +0x220
+    if bn != 0 && bn + 0x240 <= rom.len() { fs::write(out.join("icon.ico"), banner_icon(&rom[bn..bn + 0x240])).unwrap(); println!("wrote icon.ico (the game's title icon)"); }
+}
+
+/// The DS banner icon as a Windows .ico (32x32 and a 4x enlarged 128x128 copy, 32-bit BMP entries; palette index 0 is transparent).
+fn banner_icon(b: &[u8]) -> Vec<u8> {
+    let mut px = [[0u32; 32]; 32];
+    for y in 0..32 { for x in 0..32 {
+        let tile = (y / 8) * 4 + x / 8; let off = 0x20 + tile * 32 + (y % 8) * 4 + (x % 8) / 2;
+        let idx = if x % 2 == 0 { b[off] & 15 } else { b[off] >> 4 } as usize;
+        if idx == 0 { continue; }
+        let c = u16::from_le_bytes([b[0x220 + idx * 2], b[0x221 + idx * 2]]) as u32;
+        let (r, g, bl) = ((c & 31) * 255 / 31, ((c >> 5) & 31) * 255 / 31, ((c >> 10) & 31) * 255 / 31);
+        px[y][x] = 0xFF00_0000 | (r << 16) | (g << 8) | bl;
+    } }
+    let entry = |size: usize| -> Vec<u8> {
+        let k = size / 32; let mut d = Vec::new();
+        for v in [40u32, size as u32, size as u32 * 2] { d.extend(v.to_le_bytes()); }
+        d.extend(1u16.to_le_bytes()); d.extend(32u16.to_le_bytes()); d.extend([0u8; 24]);
+        for y in (0..size).rev() { for x in 0..size { d.extend(px[y / k][x / k].to_le_bytes()); } }
+        d.extend(vec![0u8; size * ((size + 31) / 32 * 4)]);               // AND mask: all zero, alpha channel decides
+        d
+    };
+    let (e1, e2) = (entry(32), entry(128));
+    let mut o = vec![0, 0, 1, 0, 2, 0];
+    let base = 6 + 32;
+    for (i, (e, sz)) in [(&e1, 32u8), (&e2, 0u8)].iter().enumerate() {
+        let off = base + if i == 0 { 0 } else { e1.len() };
+        o.extend([*sz, *sz, 0, 0, 1, 0, 32, 0]); o.extend((e.len() as u32).to_le_bytes()); o.extend((off as u32).to_le_bytes());
+    }
+    o.extend(e1); o.extend(e2); o
 }

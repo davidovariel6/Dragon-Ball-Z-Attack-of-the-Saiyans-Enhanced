@@ -198,6 +198,7 @@ void card_ctrl_write(int cpu, uint32_t ctrl) {
     if (cmd[0] == 0xB7 || cmd[0] == 0xB9) {
         uint32_t addr = ((uint32_t)cmd[1] << 24) | ((uint32_t)cmd[2] << 16) | ((uint32_t)cmd[3] << 8) | cmd[4];
         if (addr < 0x8000) addr = 0x8000 + (addr & 0x1FF);           /* normal-mode reads below 0x8000 are redirected */
+        { static int lg = -1; if (lg < 0) lg = getenv("DBZ_CARDLOG") != NULL; if (lg) fprintf(stderr, "[card] cpu%d read %08X len %X clock %llu\n", cpu, addr, len, (unsigned long long)machine_clock); }
         if (rom_file && len) {
             uint32_t base = addr & ~0xFFFu, off = addr & 0xFFFu;
             if (len > 0x1000) { fseek(rom_file, (long)addr, SEEK_SET); if (fread(card_buf, 1, len, rom_file) != len) {} }

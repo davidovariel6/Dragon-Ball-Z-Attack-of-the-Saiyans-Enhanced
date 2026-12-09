@@ -143,7 +143,7 @@ static uint32_t io_read(uint32_t a, int size) {
     if (off >= sizeof io7) return 0;
     if ((off & ~1u) == 0x006) return rt_line();
     if ((off & ~1u) == 0x004) return (rt_line() >= 192 && rt_line() != 262 ? 1u : 0u) | (io7[4] & 0xB8);
-    if (off == 0x130) return 0x03FF & ~host_keys;                /* KEYINPUT (active low) */
+    if (off == 0x130) { key_reads7++; return 0x03FF & ~host_keys; }                /* KEYINPUT (active low) */
     if (off == 0x136) return 0x007F & ~(host_ext & 3) & ~(touch_down ? 0x40 : 0);   /* EXTKEYIN: X/Y, pen, lid open */
     if (off == 0x138) return rtc_io(0, 0);
     if (off == 0x180 && size >= 2) return ipc_sync_read(1);

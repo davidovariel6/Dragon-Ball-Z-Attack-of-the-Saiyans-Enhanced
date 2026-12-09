@@ -101,6 +101,8 @@ void menu_init(SDL_Window *win) {
         AppendMenuW(g_bar, MF_POPUP | MF_STRING, (UINT_PTR)sub, widen(head->label, w, 256));
         if (p->kind == MK_STOP) break;
     }
+    { HICON ic = LoadIconW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1));          /* the game's DS title icon, embedded by scripts/build.bat */
+      if (ic) { SendMessageW(g_hwnd, WM_SETICON, ICON_BIG, (LPARAM)ic); SendMessageW(g_hwnd, WM_SETICON, ICON_SMALL, (LPARAM)ic); } }
     SetMenu(g_hwnd, g_bar);
     g_orig = (WNDPROC)SetWindowLongPtrW(g_hwnd, GWLP_WNDPROC, (LONG_PTR)proc);
     DrawMenuBar(g_hwnd);

@@ -77,6 +77,8 @@ void gx_vblank(void);
 int gx_irq_mode(void);
 extern uint32_t gx_frame[256 * 192];       /* last rendered 3D frame, 0xAARRGGBB (A = 0: transparent) */
 extern int gx_frames;
+extern unsigned long long key_reads7, key_reads9;
+extern int prof_on; extern uint32_t prof9[0x100000];
 
 /* ---- arm9.c / arm7.c ---- */
 void arm9_init(void); void arm7_init(void);

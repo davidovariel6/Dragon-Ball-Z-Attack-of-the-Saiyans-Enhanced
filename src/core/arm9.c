@@ -97,7 +97,7 @@ static uint32_t io_read(uint32_t a, int size) {
     }
     if (off >= 0x600 && off < 0x6A4 && size == 4) return gx_read(off);
     if (off >= 0x280 && off < 0x2C0) math_update();
-    if (off == 0x130) return 0x03FF & ~host_keys;
+    if (off == 0x130) { key_reads9++; return 0x03FF & ~host_keys; }
     if (off == 0x247) return wramcnt;
     if (off == 0x204 && size >= 2) return exmemcnt;
     uint32_t v = 0; memcpy(&v, io9 + off, size); return v;

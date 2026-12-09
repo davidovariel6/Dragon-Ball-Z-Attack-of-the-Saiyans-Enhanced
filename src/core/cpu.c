@@ -109,6 +109,7 @@ static ArmBlock find_block(CpuCtx *x, uint32_t pc) {
     return 0;
 }
 
+int prof_on; uint32_t prof9[0x100000];                /* debug: ARM9 block execution counts (enabled by the test harness) */
 void cpu_run_slice(CpuCtx *x, unsigned nblocks) {
     Cpu *c = &x->cpu;
     for (unsigned n = 0; n < nblocks; n++) {
@@ -142,8 +143,10 @@ void cpu_run_slice(CpuCtx *x, unsigned nblocks) {
         ArmBlock b = find_block(x, pc);
         if (!b) cpu_fatal(x, pc, "no lifted block");
         if (x->trace[(x->trace_i + 1023) % 1024] != pc) x->trace[x->trace_i++ % 1024] = pc;
+        if (prof_on && x == cpu_ctx[0] && pc - 0x2000000u < 0x400000u) prof9[(pc - 0x2000000u) >> 2]++;
         c->pc_in = pc;
         x->pc = b(c);
         x->blocks++;
     }
 }
+unsigned long long key_reads7, key_reads9;     /* debug: how often each CPU polled KEYINPUT */
