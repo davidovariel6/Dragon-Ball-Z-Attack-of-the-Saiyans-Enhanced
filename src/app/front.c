@@ -162,33 +162,66 @@ static int upd_fetch(void) {
 }
 static int SDLCALL upd_thread(void *arg) { (void)arg; SDL_SetAtomicInt(&upd_state, upd_fetch()); return 0; }
 static void upd_start(void) { SDL_SetAtomicInt(&upd_state, 0); SDL_Thread *t = SDL_CreateThread(upd_thread, "update", NULL); if (t) SDL_DetachThread(t); else SDL_SetAtomicInt(&upd_state, 3); }
-static void upd_run(void) {                                            /* hands over to installer/update.ps1 (Windows) / Update.sh, which waits for this program to exit */
-    char root[700], script[900], tag[48];
-    snprintf(root, sizeof root, "%s..", base);
-    snprintf(tag, sizeof tag, "%s", upd_tag);
+/* ---- live update: the updater (installer/update.ps1, Update.sh) downloads and builds the new version in update/stage while the game keeps running and
+   reports through update/status.txt (state, percent, text); when it is ready the game offers a restart, which only swaps the files and starts again ---- */
+static int upd_job;                                                    /* 0 none, 1 working in the background, 2 ready to install */
+static int upd_pct; static char upd_msg[200], upd_root[700];
+static int upd_spawn(const char *mode, int wait_for_exit) {
+    char script[900], tag[48]; snprintf(tag, sizeof tag, "%s", upd_tag); snprintf(upd_root, sizeof upd_root, "%s..", base);
 #ifdef _WIN32
-    snprintf(script, sizeof script, "%s/installer/update.ps1", root);
-    if (!exists(script)) { menu_open_path(REPO_URL "/releases/latest"); return; }
-    const char *args[] = { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Tag", tag, "-Dest", root, "-WaitProcess", "dbz", NULL };
+    snprintf(script, sizeof script, "%s/installer/update.ps1", upd_root);
+    if (!exists(script)) return 0;
+    const char *args[] = { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Mode", mode, "-Tag", tag, "-Dest", upd_root, wait_for_exit ? "-WaitProcess" : "-Quiet", wait_for_exit ? "dbz" : "1", NULL };
 #else
-    snprintf(script, sizeof script, "%s/Update.sh", root);
-    if (!exists(script)) { menu_open_path(REPO_URL "/releases/latest"); return; }
-    const char *args[] = { "sh", script, tag, root, NULL };
+    snprintf(script, sizeof script, "%s/Update.sh", upd_root);
+    if (!exists(script)) return 0;
+    const char *args[] = { "sh", script, mode, tag, upd_root, NULL }; (void)wait_for_exit;
 #endif
-    rt_eeprom_flush(); settings_save();
-    SDL_Process *pr = SDL_CreateProcess(args, false);
-    if (!pr) { menu_message(win, "Update", "The updater could not be started. The download page is opened instead."); menu_open_path(REPO_URL "/releases/latest"); return; }
-    SDL_DestroyProcess(pr); running = 0;
+    SDL_PropertiesID pr = SDL_CreateProperties();
+    SDL_SetPointerProperty(pr, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)args);
+    SDL_SetBooleanProperty(pr, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);          /* no console window, no stdin */
+    SDL_Process *p = SDL_CreateProcessWithProperties(pr); SDL_DestroyProperties(pr);
+    if (!p) return 0; SDL_DestroyProcess(p); return 1;
+}
+static void upd_run(void) {
+    char sp[800]; snprintf(sp, sizeof sp, "%s../update", base); SDL_CreateDirectory(sp); snprintf(sp, sizeof sp, "%s../update/status.txt", base); SDL_RemovePath(sp);
+    if (!upd_spawn("stage", 0)) { menu_message(win, "Update", "The updater could not be started. The download page is opened instead."); menu_open_path(REPO_URL "/releases/latest"); return; }
+    upd_job = 1; upd_pct = 0; snprintf(upd_msg, sizeof upd_msg, "Starting...");
+}
+static void upd_finish_ask(void) {
+    char m[300]; snprintf(m, sizeof m, "Version %s is ready.\n\nRestart the game now to finish the update? It only takes a few seconds; your saves and settings stay. (No = finish it later, the game keeps running.)", upd_tag);
+    if (menu_confirm(win, "Update ready", m)) {
+        rt_eeprom_flush(); settings_save();
+        if (upd_spawn("finish", 1)) running = 0; else menu_message(win, "Update", "The updater could not be started.");
+    }
+}
+static void upd_poll(void) {                                           /* once a second while a job runs: reads update/status.txt */
+    char sp[800], buf[400] = { 0 }; snprintf(sp, sizeof sp, "%s../update/status.txt", base);
+    FILE *f = fopen(sp, "r"); if (!f) return; size_t n = fread(buf, 1, sizeof buf - 1, f); fclose(f); buf[n] = 0;
+    char st[16] = { 0 }; int pct = 0; char *nl = strchr(buf, '\n'), *nl2 = nl ? strchr(nl + 1, '\n') : NULL; if (!nl2) return;
+    *nl = 0; *nl2 = 0; snprintf(st, sizeof st, "%s", buf); pct = atoi(nl + 1); char *txt = nl2 + 1; txt[strcspn(txt, "\r\n")] = 0;
+    upd_pct = pct; snprintf(upd_msg, sizeof upd_msg, "%s", txt);
+    if (!strcmp(st, "ready")) { upd_job = 2; upd_finish_ask(); }
+    else if (!strcmp(st, "error")) { upd_job = 0; char m[400]; snprintf(m, sizeof m, "The update failed:\n%s\n\nNothing was changed. Details: update/update.log", txt); menu_message(win, "Update", m); }
 }
 static void upd_ask(int manual) {
     char m[400];
+    if (upd_job == 1) { if (manual) menu_message(win, "Update", "The update is being prepared in the background. The game asks for a restart when it is ready."); return; }
+    if (upd_job == 2) { upd_finish_ask(); return; }
     if (SDL_GetAtomicInt(&upd_state) == 1) {
-        snprintf(m, sizeof m, "Version %s is available (you have " APP_VERSION ").\n\nUpdate now? The game closes, downloads the new version, rebuilds from your ROM (a few minutes) and starts again. Your saves and settings stay.", upd_tag);
+        snprintf(m, sizeof m, "Version %s is available (you have " APP_VERSION ").\n\nUpdate now? The new version is downloaded and built in the background while you keep playing (a few minutes); then you choose when to restart. Your saves and settings stay.", upd_tag);
         if (menu_confirm(win, "Update available", m)) upd_run();
     } else if (manual) {
         if (SDL_GetAtomicInt(&upd_state) == 2) menu_message(win, "Check for updates", "You have the newest version (" APP_VERSION ").");
         else menu_message(win, "Check for updates", "No published release was found (or there is no internet connection).\nYou have version " APP_VERSION ".");
     }
+}
+static void upd_draw(void) {                                           /* progress strip at the bottom of the window */
+    if (upd_job != 1) return; int w, h; layout_size(&w, &h);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 14, 14, 18, 225); SDL_FRect bar = { 0, h - 34.0f, (float)w, 34 }; SDL_RenderFillRect(ren, &bar);
+    char b[160]; snprintf(b, sizeof b, "Updating to %s: %.*s", upd_tag, w / 8 - 22, upd_msg); SDL_SetRenderDrawColor(ren, 230, 230, 120, 255); SDL_RenderDebugText(ren, 4, h - 30.0f, b);
+    SDL_SetRenderDrawColor(ren, 60, 60, 70, 255); SDL_FRect bg = { 4, h - 14.0f, (float)w - 8, 8 }; SDL_RenderFillRect(ren, &bg);
+    SDL_SetRenderDrawColor(ren, 80, 200, 120, 255); SDL_FRect fg = { 4, h - 14.0f, ((float)w - 8) * (upd_pct < 0 ? 0 : upd_pct > 100 ? 100 : upd_pct) / 100.0f, 8 }; SDL_RenderFillRect(ren, &fg);
 }
 static void check_update(void) {                                       /* from the menu: asks right now */
     SDL_SetAtomicInt(&upd_state, upd_fetch()); upd_ask(1);
@@ -456,6 +489,7 @@ int main(int argc, char **argv) {
     Uint64 next = SDL_GetTicksNS(), fps_t = next; unsigned fps_n = 0, save_tick = 0;
     while (running) {
         if (!upd_shown && SDL_GetAtomicInt(&upd_state) == 1 && !paused) { upd_shown = 1; upd_ask(0); next = SDL_GetTicksNS(); }
+        { static unsigned t; if (upd_job == 1 && ++t % 60 == 0) upd_poll(); }
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             switch (ev.type) {
@@ -536,6 +570,7 @@ int main(int argc, char **argv) {
         } else { SDL_RenderTexture(ren, show[0], NULL, &t); SDL_RenderTexture(ren, show[1], NULL, &b); }
         if (ed_open) ed_draw();
         if (ch_open) ch_draw();
+        upd_draw();
         SDL_RenderPresent(ren);
         if (turbo && !idle) next = SDL_GetTicksNS();                                  /* fast forward: no pacing */
         else { next += frame_ns; Uint64 now = SDL_GetTicksNS(); if (next > now) SDL_DelayPrecise(next - now); else if (now - next > 4 * frame_ns) next = now; }

@@ -77,7 +77,8 @@ if ([IO.Path]::GetFullPath($Rom) -ne [IO.Path]::GetFullPath($romTarget)) {
     Get-ChildItem -LiteralPath $romDir -Filter *.nds -ErrorAction SilentlyContinue | Remove-Item -Force
     Copy-Item -LiteralPath $Rom -Destination $romTarget -Force
 }
-$romSha = (Get-FileHash -Algorithm SHA1 -LiteralPath $romTarget).Hash.ToLower()
+$sha1 = [Security.Cryptography.SHA1]::Create(); $rf = [IO.File]::OpenRead($romTarget)      # .NET, not Get-FileHash: that cmdlet is missing when the module path is not set (started from the game)
+try { $romSha = ([BitConverter]::ToString($sha1.ComputeHash($rf)) -replace '-', '').ToLower() } finally { $rf.Close() }
 $knownRoms = @{ '38514326cb14ab397028e80d8c093749940ef5be' = 'Europe (BRPP)'; 'b5d8ebbc8813db68270ea02f0e581f6005f54736' = 'USA (BRPE)' }
 if ($knownRoms.ContainsKey($romSha)) { Write-Output "   $($knownRoms[$romSha]): the dump the game was tested with" }
 else { Write-Output "   This ROM ($romSha) is not one of the dumps the game was tested with: it may still work if it is a BRPP or BRPE ROM." }
