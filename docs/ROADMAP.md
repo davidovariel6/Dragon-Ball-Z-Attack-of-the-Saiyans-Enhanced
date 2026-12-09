@@ -59,8 +59,9 @@
 ### 6. Play on
 - ✅ Intro, Gohan's house (walking, menu), Master Roshi, Kame House island (walking), save point (touch menu, Yes/No) all work in headless route tests (`dev/route.py`).
 - ⬜ Reach and verify the **first battle**.
-- ⬜ 3D look: translucent white blocks over the sea on the island, no toon / specular / fog / edge marking / anti-aliasing yet, `BOX_TEST` / `POS_TEST` unused so far.
-- ⬜ Window and mosaic 2D effects.
+- ✅ 3D features the game uses: it sets `DISP3DCNT = 0x3019` (textures, alpha blending, anti-aliasing) and sends no lighting commands, so toon / specular / fog / edge marking are not needed; anti-aliasing is covered by the hi-res Enhanced mode. `BOX_TEST` / `POS_TEST` are unused so far.
+- ⬜ 2D window and mosaic effects: sampled 120 frames from the intro to the island, the window is never enabled and the mosaic size is 0, so they are left out until a scene (a battle?) shows them.
+- ⬜ The light, stepped (8x8 tile) translucent shapes on the island (top left of the house, a ring beside it): they are not 3D polygons (none covers that area; the 3D polygons there are 8x8 glyph / icon quads of a 256x512 atlas), so they come from a 2D layer and its blending; needs a reference picture (a DS emulator frame) to tell whether they are correct. Dev tools: `DBZ_POLYDUMP=<3D frame>` lists the polygons of a frame, `DBZ_TEXDUMP=1` writes the textures used to `dev/out/tex_*.ppm`.
 
 *Lesson:* the "island ignores input" bug was the test harness silently dropping scripted inputs beyond 512 entries, not the game.
 
