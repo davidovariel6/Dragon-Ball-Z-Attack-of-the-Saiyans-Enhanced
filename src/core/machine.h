@@ -91,6 +91,7 @@ uint8_t *rt_ram(void);
 uint32_t a9_rd32(uint32_t a); uint32_t a9_rd16(uint32_t a);
 /* ---- text.c (HD text) ---- */
 extern int rt_hd_text;
+extern int rt_language;                   /* firmware language the game reads at boot (1 English, 2 French, 3 German, 4 Italian, 5 Spanish); set before arm7_init */
 void rt_text_note_dma(uint32_t src, uint32_t dst, uint32_t len);
 int rt_text_vram_pixel(uint32_t vram_addr, int nib, uint32_t *ni);
 int rt_text_tagged(int canvas, uint32_t ni, int shown);

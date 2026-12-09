@@ -273,3 +273,5 @@ void auxspi_write(int cpu, uint32_t off, uint32_t v, int size) {
         if (aux_cnt & 0x4000) irq_raise(card_busy ? card_cpu : card_owner(), 1u << 20);
     }
 }
+
+int rt_language = 1;

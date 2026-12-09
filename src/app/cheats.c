@@ -1,4 +1,4 @@
-/* usrcheat.dat reader (same format as DeSmuME / R4 / DeadSkullzJr databases) and an Action Replay code executor for main RAM. GPL-3.0-or-later. */
+/* Reader of the built-in cheat list (cheats_db.c, in the R4 / Action Replay database format) and an Action Replay code executor for main RAM. GPL-3.0-or-later. */
 #include "cheats.h"
 #include "machine.h"
 #include <stdio.h>
@@ -45,27 +45,16 @@ static void ini_load(void) {
     fclose(f);
 }
 
-static void load_db(const char *dat, const char *game, uint32_t crc) {
-    FILE *f = fopen(dat, "rb"); if (!f) return;
-    uint8_t hd[16]; uint64_t offs[20000]; uint32_t crcs[20000]; char ids[20000][4]; int n = 0;
-    fseek(f, 0, SEEK_END); long fsz = ftell(f);
-    for (long p = 0x100; n < 20000; p += 16) {
-        fseek(f, p, SEEK_SET); if (fread(hd, 1, 16, f) != 16) break;
-        uint64_t off = rd_u32(hd + 8) | (uint64_t)rd_u32(hd + 12) << 32; if (!off) break;
-        memcpy(ids[n], hd, 4); crcs[n] = rd_u32(hd + 4); offs[n] = off; n++;
-    }
-    int pick = -1;
-    for (int i = 0; i < n; i++) if (!memcmp(ids[i], game, 4) && (pick < 0 || crcs[i] == crc)) pick = i;
-    if (pick < 0 || offs[pick] >= (uint64_t)fsz) { fclose(f); return; }
-    uint64_t end = (uint64_t)fsz; for (int i = 0; i < n; i++) if (offs[i] > offs[pick] && offs[i] < end) end = offs[i];
-    size_t sz = (size_t)(end - offs[pick]); if (sz < 64 || sz > ((size_t)64 << 20)) { fclose(f); return; }
-    uint8_t *d = malloc(sz + 8); if (!d || fseek(f, (long)offs[pick], SEEK_SET)) { free(d); fclose(f); return; }
-    sz = fread(d, 1, sz, f); fclose(f); memset(d + sz, 0, 8);
+static void load_db(const char *game, uint32_t crc) {
+    const CheatBlock *blk = NULL;
+    for (const CheatBlock *k = g_cheat_blocks; k->id; k++) if (!memcmp(k->id, game, 4) && (!blk || k->crc == crc)) blk = k;
+    if (!blk) return;
+    const uint8_t *d = blk->data; size_t sz = blk->size;
     size_t p = 0;
 /* bounded: the text must end inside the buffer, otherwise the entry is cut off at the end of the data */
 #define CSTR(align) ({ const char *s = (const char *)d + p; const void *z = p < sz ? memchr(s, 0, sz - p) : NULL; if (!z) { p = sz; s = ""; } else { p += (const char *)z - s + 1; if (align) p = (p + 3) & ~(size_t)3; } s; })
     char *t = dup_clean(CSTR(1)); snprintf(title, sizeof title, "%s", t); free(t);
-    if (p + 36 > sz) { free(d); return; }
+    if (p + 36 > sz) return;
     int items = d[p] | d[p + 1] << 8; p += 4 + 32;
     int folder = -1, left = 0, skip_left = 0;                     /* skip_left: children of a folder that is left out */
     for (int i = 0; i < items && p + 4 <= sz && g_ncheats < CHEATS_MAX - 8; i++) {   /* the last 8 entries are kept free for our own codes (add_extras); CHEATS_MAX keeps the front end's list array large enough */
@@ -85,7 +74,6 @@ static void load_db(const char *dat, const char *game, uint32_t crc) {
         c->nwords = (int)(nw & ~(size_t)1); c->words = malloc(4 * (nw + 1)); for (size_t k = 0; k < nw; k++) c->words[k] = rd_u32(d + p + 4 * k); p += 4 * nw;
         if (folder >= 0) { c->depth = 1; c->parent = folder; if (--left <= 0) folder = -1; }
     }
-    free(d);
 }
 
 /* codes of our own (not in the R4 database): they work through hooks in the recompiled code */
@@ -95,9 +83,9 @@ static void add_extras(void) {
     for (int i = 0; i < 2; i++) { Cheat *c = add(); c->name = strdup(x[i].name); c->note = strdup(x[i].note); c->depth = 1; c->parent = fi; c->hook = 2; c->hook_shift = x[i].shift; }
 }
 
-int cheats_load(const char *dat_path, const char *game, uint32_t hdr_crc, const char *ini_path) {
+int cheats_load(const char *game, uint32_t hdr_crc, const char *ini_path) {
     free_all(); snprintf(ini, sizeof ini, "%s", ini_path);
-    load_db(dat_path, game, hdr_crc);
+    load_db(game, hdr_crc);
     add_extras();
     int codes = 0; for (int i = 0; i < g_ncheats; i++) codes += !g_cheats[i].folder;
     cheats_classify_all(); ini_load();
@@ -201,4 +189,16 @@ void cheats_apply(void) {
     cheat_shift[0] = cheat_shift[1] = cheat_shift[2] = 0;
     for (int i = 0; i < g_ncheats; i++) if (g_cheats[i].on && g_cheats[i].hook >= 0) cheat_shift[g_cheats[i].hook] = g_cheats[i].hook_shift;
     for (int i = 0; i < g_ncheats; i++) if (g_cheats[i].on && g_cheats[i].words && !g_cheats[i].unsupported && g_cheats[i].hook < 0) run_code(g_cheats[i].words, g_cheats[i].nwords);
+}
+
+/* Language (European release): the game keeps its language in one byte of its option block (0x0209F7E3: 1 English, 2 French, 3 German, 4 Italian,
+   5 Spanish), set from the save file or in the game's own Options. Shortly after the start our setting is written there; later a change made by the
+   game (its Options menu, loading a save) is taken over as the new setting. force = 1 writes at once (Game > Language). Returns the language. */
+int cheats_language_tick(int language, int force) {
+    static int primed, waited, last; uint8_t *b = ram + 0x9F7E3;
+    if (memcmp(ram + 0x3FFE00 + 0xC, "BRPP", 4)) return language;
+    if (force) { *b = (uint8_t)language; last = language; primed = 1; return language; }
+    if (!primed) { if (++waited >= 40) { *b = (uint8_t)language; last = language; primed = 1; } return language; }
+    if (*b != last && *b >= 1 && *b <= 5) { last = *b; return *b; }
+    return language;
 }

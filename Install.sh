@@ -8,7 +8,7 @@ ROM=$1
 command -v cargo >/dev/null || { echo "cargo is missing: install Rust from https://rustup.rs"; exit 1; }
 command -v clang >/dev/null || command -v gcc >/dev/null || { echo "no C compiler: install clang or gcc"; exit 1; }
 echo "== Reading your ROM"
-mkdir -p rom && cp -f "$ROM" rom/game.nds
+mkdir -p rom && { [ "$ROM" -ef rom/game.nds ] || cp -f "$ROM" rom/game.nds; }
 SUM=$(sha1sum rom/game.nds | cut -d' ' -f1)
 case "$SUM" in
   38514326cb14ab397028e80d8c093749940ef5be) echo "   Europe (BRPP), known good dump" ;;

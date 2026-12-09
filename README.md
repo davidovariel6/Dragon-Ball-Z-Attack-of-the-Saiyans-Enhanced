@@ -50,10 +50,12 @@ If Windows says **"Windows protected your PC"** when you start `Install.bat`: cl
 1. Download `release-<version>.zip` from the **[latest release](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/releases/latest)** the same way and extract it.
 2. Install Rust ([rustup.rs](https://rustup.rs)), a C compiler (`clang` or `gcc`) and the SDL3 development files (or set `SDL3_DIR`).
 3. In a terminal in the extracted folder: `./Install.sh "/path/to/your game.nds"`. The game ends up in `game/` (run `game/dbz`; on a Steam Deck add it as a non-Steam game).
+4. On Linux the window has no menu bar; everything is on keys (F1 controls, F2 layout, F4 cheats, F10 bug report, F5 next language, F6 check for updates, F7 Discord). The update window appears at start as on Windows. Needs `curl` and `unzip` for the update check and the updater.
 
 ### Update and uninstall
 
-- **Update:** download the newer `release-<version>.zip`, extract it and run `Install.bat` again (it keeps your settings and saves), or run `Update.bat` in a git checkout.
+- **Update, the easy way:** when a new release is out, the game tells you at start (window title shows your version): *Update available* with **Yes** (download, rebuild from your ROM, restart; your saves and settings stay, the old version is kept in `update/previous/<version>`) or **No** (later). *Help > Check for updates...* asks on demand; *Help > Look for updates when the game starts* turns the check off. Windows uses `installer/update.ps1`, Linux `Update.sh`.
+- **Update by hand:** download the newer `release-<version>.zip`, extract it and run `Install.bat` again (it keeps your settings and saves), or run `Update.bat` in a git checkout. All older releases stay on the [releases page](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/releases) if you want to go back.
 - **Uninstall:** use the *Uninstall* shortcut or *Apps > Installed apps*. It can keep your save and settings.
 - Both game versions work; a USA game and a Europe game each need their own install folder.
 
@@ -72,10 +74,11 @@ If Windows says **"Windows protected your PC"** when you start `Install.bat`: cl
 | F2 / F3 / F9 / F11 | Layout / window size / swap screens / fullscreen |
 | F12 | Screenshot |
 | F4 | Cheats window |
-| F10 | Report a bug (collects screenshot, settings and a save copy) |
+| F5 / F6 / F7 | Next language (EU) / check for updates / join the Discord (also in the Game and Help menus) |
+| F10 | Report a bug (collects screenshot, settings and a save copy and opens a filled-in GitHub issue) |
 | F1 | Controls editor (keyboard and gamepad) |
 
-Everything else is in the menu bar. Saves, settings and screenshots are in the game folder (*Game > Open the game folder*). *Game > Export save file...* and *Import save file...* move your progress between PCs or from an emulator.
+Everything else is in the menu bar. *Game > Language* switches the European release between English, French, German, Italian and Spanish at once (the USA release is English only). *Help > Join the Discord* opens the invite to message the author. Saves, settings and screenshots are in the game folder (*Game > Open the game folder*). *Game > Export save file...* and *Import save file...* move your progress between PCs or from an emulator.
 
 ## Status
 
@@ -89,9 +92,9 @@ Work in progress. The full list, what is verified and what is next is in the **[
 | Installer, uninstaller | Working |
 | Battles, all later chapters | Not tested yet |
 | USA version, cheats (with a message speed cheat), gamepad | Working |
-| Save slots, bug report, update check | Working |
+| Save slots, bug report, update window, language switch (EU) | Working |
 | Widescreen layout | Working |
-| Linux / Steam Deck (`Install.sh`) | Builds and runs (tested under WSL) |
+| Linux / Steam Deck (`Install.sh`, `Update.sh`) | Builds and runs (tested under WSL), keys instead of a menu bar |
 | Hi-res 3D (Enhanced mode) | Working |
 | HD text (dialogue and labels) | Working; battle messages planned |
 
@@ -122,7 +125,7 @@ Needs Rust (MSVC), the Visual Studio C++ build tools, LLVM (clang) and the SDL3 
 
 | Path | What |
 |---|---|
-| `Install.bat`, `Install.sh`, `Update.bat` | Start the installer (Windows / Linux), rebuild after an update |
+| `Install.bat`, `Install.sh`, `Update.bat`, `Update.sh` | Start the installer (Windows / Linux), rebuild after an update, the in-game updater (Linux) |
 | `src/core`, `src/app` | Runtime and front end |
 | `tools/` | `ndsx` and `armlift` (Rust) |
 | `installer/` | Wizard, build driver, uninstaller |
@@ -145,6 +148,6 @@ Needs Rust (MSVC), the Visual Studio C++ build tools, LLVM (clang) and the SDL3 
 - **No game material is distributed.** The repository and every release contain only source code and documentation: no ROM, no game asset, no extracted file, no icon or picture of the game, no compiled game program. The recompiled game (`dbz.exe`) contains the game's own code, so it is built on *your* PC from *your* cartridge dump by the installer and stays there. Please do not upload a built game or a ROM anywhere.
 - *Dragon Ball Z: Attack of the Saiyans* and its characters belong to their owners (Bandai Namco, Toei Animation, Shueisha, Bird Studio, Akira Toriyama); Nintendo DS is a trademark of Nintendo. This is an unofficial fan project, not affiliated with or endorsed by any of them, and it needs a copy of the game that you own.
 - **Included third-party code:** [`stb_truetype.h`](https://github.com/nothings/stb) (public domain / MIT) in `src/third_party`. HD text uses a TrueType font that is already on your PC; no font is shipped.
-- **Third-party software** is downloaded by the installer from its official place and is not part of this repository: SDL3 ([zlib license](https://github.com/libsdl-org/SDL/blob/main/LICENSE.txt)), the Visual Studio C++ build tools, Rust and LLVM (installed with `winget`). The cheat list format is that of `usrcheat.dat` (R4 / Action Replay databases); such a database is not included, you provide your own.
+- **Third-party software** is downloaded by the installer from its official place and is not part of this repository: SDL3 ([zlib license](https://github.com/libsdl-org/SDL/blob/main/LICENSE.txt)), the Visual Studio C++ build tools, Rust and LLVM (installed with `winget`). The cheat codes in `src/app/cheats_db.c` (52 codes for this game) are plain Action Replay numbers taken from a community cheat database; nobody needs the database file itself, and it is not part of this repository (`tools/cheatdb/embed.py` is the one-time converter).
 - The tools only read data that is not copy protected (they do not decrypt or circumvent anything).
 - This is not legal advice. Copyright law differs between countries; check what applies to you before you use the project.

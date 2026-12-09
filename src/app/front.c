@@ -15,6 +15,7 @@
 #define APP_VERSION "0.3.0"
 #define REPO_SLUG "mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced"
 #define REPO_URL "https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced"
+#define DISCORD_URL "https://discord.gg/Vb48qwrg9B"
 
 static SDL_AudioStream *astream;
 static SDL_Window *win; static SDL_Renderer *ren; static SDL_Texture *tex[2];
@@ -24,10 +25,11 @@ static int running = 1, paused, turbo, focused = 1, mouse;
 static SDL_Gamepad *pad;
 static SDL_Texture *texhi[2]; static int texhi_w[2], texhi_h[2];                  /* Enhanced: the hi-res 3D screen */
 static int ch_open, ch_sel, ch_top; static int ch_vis[CHEATS_MAX + 1], ch_nvis; static int ch_codes;
-static char ch_dat[800], ch_ini[800];
+static char ch_ini[800];
 static int ed_open, ed_row, ed_col, ed_wait;                 /* Controls editor: open, selected row, column (0 key / 1 pad), waiting for a press */
 static const int sizes[6] = { 1, 2, 3, 4, 6, 8 };
 
+static int is_eu(void) { return !memcmp(ram + 0x3FFE00 + 0xC, "BRPP", 4); }
 static void fail(const char *msg) { fprintf(stderr, "%s\n", msg); SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, APP_TITLE, msg, win); exit(2); }
 
 static size_t load(const char *dir, const char *name, uint8_t *dst, size_t max) {
@@ -81,6 +83,8 @@ static void sync_menu(void) {
     menu_check(MI_SWAP, g_set.swap_screens); menu_check(MI_INTEGER, g_set.integer_scaling); menu_check(MI_FULL, g_set.fullscreen);
     for (int i = 0; i < 6; i++) menu_check(MI_SIZE1 + i, g_set.window_scale == sizes[i]);
     for (int i = 0; i < 5; i++) menu_check(MI_SLOT1 + i, g_set.save_slot == i + 1);
+    for (int i = 0; i < 5; i++) { menu_check(MI_LANG1 + i, g_set.language == i + 1); menu_enable(MI_LANG1 + i, is_eu()); }
+    menu_check(MI_UPD_AUTO, g_set.update_check);
     menu_check(MI_FPS, g_set.show_fps); menu_check(MI_PAUSE_BG, g_set.pause_unfocused);
 }
 
@@ -113,33 +117,81 @@ static void audio_pump(int idle) {
     if (SDL_GetAudioStreamQueued(astream) < 32768 * 4 / 4) SDL_PutAudioStreamData(astream, buf, n * 4);   /* keep at most ~250 ms queued */
 }
 
+static void url_enc(const char *in, char *out, size_t n) {          /* percent-encoding for the prefilled issue */
+    static const char hex[] = "0123456789ABCDEF"; size_t o = 0;
+    for (; *in && o + 4 < n; in++) { unsigned char c = (unsigned char)*in;
+        if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '_' || c == '.') out[o++] = (char)c;
+        else { out[o++] = '%'; out[o++] = hex[c >> 4]; out[o++] = hex[c & 15]; } }
+    out[o] = 0;
+}
 static void bug_report(void) {
     char dir[700], p[800]; snprintf(dir, sizeof dir, "%sbugreports", base); SDL_CreateDirectory(dir);
     time_t now = time(NULL); char ts[40]; strftime(ts, sizeof ts, "%Y%m%d-%H%M%S", localtime(&now));
     snprintf(p, sizeof p, "%s/%s", dir, ts); SDL_CreateDirectory(p);
     char f[860]; snprintf(f, sizeof f, "%s/screenshot.png", p); screenshot_to(f);
-    snprintf(f, sizeof f, "%s/info.txt", p); FILE *o = fopen(f, "w");
-    if (o) {
-        fprintf(o, "%s %s\nGame code %.4s, save slot %d, ARM9 pc %08X, frame counter %u\n\n[settings]\nlayout=%d scale=%d integer=%d smooth=%d fullscreen=%d swap=%d volume=%d mute=%d\n",
-                APP_TITLE, APP_VERSION, ram + 0x3FFE00 + 0xC, g_set.save_slot, (unsigned)arm9_ctx.pc, (unsigned)gx_frames, g_set.layout, g_set.window_scale, g_set.integer_scaling, g_set.smooth, g_set.fullscreen, g_set.swap_screens, g_set.volume, g_set.mute);
-        fprintf(o, "\n[cheats on]\n"); for (int i = 0; i < g_ncheats; i++) if (g_cheats[i].on) fprintf(o, "%s\n", g_cheats[i].name);
-        fclose(o);
-    }
-    rt_eeprom_flush(); snprintf(f, sizeof f, "%s/save-copy.sav", p); { FILE *a = fopen(savepath, "rb"), *b = a ? fopen(f, "wb") : NULL; if (b) { char buf[4096]; size_t n; while ((n = fread(buf, 1, sizeof buf, a)) > 0) fwrite(buf, 1, n, b); } if (b) fclose(b); if (a) fclose(a); }
+    char info[3000]; int n = snprintf(info, sizeof info,
+        "Game: %s %s\nGame code: %.4s, save slot %d, language %d\nPlatform: %s\nARM9 pc %08X, frame %u\n\nSettings: layout=%d scale=%d integer=%d smooth=%d fullscreen=%d swap=%d res3d=%d hd_text=%d tex_smooth=%d\n",
+        APP_TITLE, APP_VERSION, ram + 0x3FFE00 + 0xC, g_set.save_slot, g_set.language, SDL_GetPlatform(), (unsigned)arm9_ctx.pc, (unsigned)gx_frames,
+        g_set.layout, g_set.window_scale, g_set.integer_scaling, g_set.smooth, g_set.fullscreen, g_set.swap_screens, g_set.res3d, g_set.hd_text, g_set.tex_smooth);
+    n += snprintf(info + n, sizeof info - n, "Cheats on:"); int any = 0;
+    for (int i = 0; i < g_ncheats && n < (int)sizeof info - 120; i++) if (g_cheats[i].on) { n += snprintf(info + n, sizeof info - n, "%s %s", any ? "," : "", g_cheats[i].name); any = 1; }
+    if (!any) n += snprintf(info + n, sizeof info - n, " none");
+    snprintf(info + n, sizeof info - n, "\n");
+    snprintf(f, sizeof f, "%s/info.txt", p); FILE *o = fopen(f, "w"); if (o) { fputs(info, o); fclose(o); }
+    rt_eeprom_flush(); snprintf(f, sizeof f, "%s/save-copy.sav", p); { FILE *a = fopen(savepath, "rb"), *b = a ? fopen(f, "wb") : NULL; if (b) { char buf[4096]; size_t k; while ((k = fread(buf, 1, sizeof buf, a)) > 0) fwrite(buf, 1, k, b); } if (b) fclose(b); if (a) fclose(a); }
     menu_open_path(p);
-    menu_message(win, "Report a bug", "A folder with a screenshot, your settings and a copy of the current save was made and opened.\n\nOpen a new issue on GitHub (Help > Project on GitHub), describe what happened and drag the files from that folder into it.");
+    if (menu_confirm(win, "Report a bug", "A folder with a screenshot, your settings and a copy of the current save was made and opened.\n\nOpen the GitHub bug report form now? It is filled in with your version and settings; describe what happened and drag the screenshot from the folder into it.\n\n(No = only keep the folder. You can also message me on Discord: Help > Join the Discord.)")) {
+        char body[3600], eb[3600 * 3], url[12000];
+        snprintf(body, sizeof body, "**What happened?**\n\n\n**What did you expect?**\n\n\n**How to repeat it**\n\n\n---\n```\n%s```\n(Attach screenshot.png from the opened bugreports folder.)\n", info);
+        url_enc(body, eb, sizeof eb);
+        snprintf(url, sizeof url, REPO_URL "/issues/new?title=%s&labels=bug&body=%s", "Bug%3A%20", eb);
+        menu_open_path(url);
+    }
 }
+
+/* ---- update check: a thread asks the GitHub releases API at start; a newer release opens the update window (Update / Cancel) ---- */
 static int ver_part(const char **s) { while (**s && (**s < '0' || **s > '9')) (*s)++; int v = atoi(*s); while (**s >= '0' && **s <= '9') (*s)++; return v; }
-static void check_update(void) {
+static int ver_newer(const char *a, const char *b) { for (int k = 0; k < 3; k++) { int x = ver_part(&a), y = ver_part(&b); if (x != y) return x > y; } return 0; }
+static char upd_tag[40]; static SDL_AtomicInt upd_state;             /* 0 working, 1 newer release (upd_tag), 2 current, 3 no answer */
+static int upd_fetch(void) {
     static char body[16384]; char path[200]; snprintf(path, sizeof path, "/repos/%s/releases/latest", REPO_SLUG);
-    if (!menu_http_get("api.github.com", path, body, sizeof body)) { menu_message(win, "Check for updates", "No published release was found (or there is no internet connection).\nYou have version " APP_VERSION "."); return; }
-    char *t = strstr(body, "\"tag_name\""); if (!t || !(t = strchr(t + 10, '"'))) { menu_message(win, "Check for updates", "The answer of GitHub could not be read."); return; }
-    char tag[40] = { 0 }; t++; for (int i = 0; i < 39 && t[i] && t[i] != '"'; i++) tag[i] = t[i];
-    const char *a = tag, *b = APP_VERSION; int newer = 0;
-    for (int k = 0; k < 3 && !newer; k++) { int x = ver_part(&a), y = ver_part(&b); if (x != y) { newer = x > y ? 1 : -1; } }
-    char m[300];
-    if (newer > 0) { snprintf(m, sizeof m, "Version %s is available (you have " APP_VERSION ").\nOpen the download page?", tag); if (menu_confirm(win, "Check for updates", m)) menu_open_path(REPO_URL "/releases/latest"); }
-    else { snprintf(m, sizeof m, "You have the newest version (" APP_VERSION ", latest release %s).", tag); menu_message(win, "Check for updates", m); }
+    if (!menu_http_get("api.github.com", path, body, sizeof body)) return 3;
+    char *t = strstr(body, "\"tag_name\""); if (!t || !(t = strchr(t + 10, '"'))) return 3;
+    t++; int i = 0; for (; i < 39 && t[i] && t[i] != '"'; i++) upd_tag[i] = t[i]; upd_tag[i] = 0;
+    const char *cur = getenv("DBZ_FAKE_VERSION"); return ver_newer(upd_tag, cur ? cur : APP_VERSION) ? 1 : 2;       /* DBZ_FAKE_VERSION: tests of the update window */
+}
+static int SDLCALL upd_thread(void *arg) { (void)arg; SDL_SetAtomicInt(&upd_state, upd_fetch()); return 0; }
+static void upd_start(void) { SDL_SetAtomicInt(&upd_state, 0); SDL_Thread *t = SDL_CreateThread(upd_thread, "update", NULL); if (t) SDL_DetachThread(t); else SDL_SetAtomicInt(&upd_state, 3); }
+static void upd_run(void) {                                            /* hands over to installer/update.ps1 (Windows) / Update.sh, which waits for this program to exit */
+    char root[700], script[900], tag[48];
+    snprintf(root, sizeof root, "%s..", base);
+    snprintf(tag, sizeof tag, "%s", upd_tag);
+#ifdef _WIN32
+    snprintf(script, sizeof script, "%s/installer/update.ps1", root);
+    if (!exists(script)) { menu_open_path(REPO_URL "/releases/latest"); return; }
+    const char *args[] = { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Tag", tag, "-Dest", root, "-WaitProcess", "dbz", NULL };
+#else
+    snprintf(script, sizeof script, "%s/Update.sh", root);
+    if (!exists(script)) { menu_open_path(REPO_URL "/releases/latest"); return; }
+    const char *args[] = { "sh", script, tag, root, NULL };
+#endif
+    rt_eeprom_flush(); settings_save();
+    SDL_Process *pr = SDL_CreateProcess(args, false);
+    if (!pr) { menu_message(win, "Update", "The updater could not be started. The download page is opened instead."); menu_open_path(REPO_URL "/releases/latest"); return; }
+    SDL_DestroyProcess(pr); running = 0;
+}
+static void upd_ask(int manual) {
+    char m[400];
+    if (SDL_GetAtomicInt(&upd_state) == 1) {
+        snprintf(m, sizeof m, "Version %s is available (you have " APP_VERSION ").\n\nUpdate now? The game closes, downloads the new version, rebuilds from your ROM (a few minutes) and starts again. Your saves and settings stay.", upd_tag);
+        if (menu_confirm(win, "Update available", m)) upd_run();
+    } else if (manual) {
+        if (SDL_GetAtomicInt(&upd_state) == 2) menu_message(win, "Check for updates", "You have the newest version (" APP_VERSION ").");
+        else menu_message(win, "Check for updates", "No published release was found (or there is no internet connection).\nYou have version " APP_VERSION ".");
+    }
+}
+static void check_update(void) {                                       /* from the menu: asks right now */
+    SDL_SetAtomicInt(&upd_state, upd_fetch()); upd_ask(1);
 }
 static void handle(int id);
 static void ch_refilter(void) {
@@ -155,9 +207,8 @@ static void ch_refilter(void) {
 static void ch_load(void) {
     char hdr[16] = { 0 }; memcpy(hdr, ram + 0x3FFE00 + 0xC, 4);
     snprintf(ch_ini, sizeof ch_ini, "%scheats.ini", base);
-    snprintf(ch_dat, sizeof ch_dat, "%susrcheat.dat", base); if (!exists(ch_dat)) snprintf(ch_dat, sizeof ch_dat, "%s../usrcheat.dat", base);
     uint32_t crc = 0xFFFFFFFF; for (int i = 0; i < 0x15E; i++) { crc ^= ram[0x3FFE00 + i]; for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & -(crc & 1)); } crc = ~crc;
-    ch_codes = cheats_load(ch_dat, hdr, crc, ch_ini); ch_refilter();
+    ch_codes = cheats_load(hdr, crc, ch_ini); ch_refilter();
 }
 static void ch_key(SDL_Scancode sc) {
     switch (sc) {
@@ -172,7 +223,7 @@ static void ch_key(SDL_Scancode sc) {
     }
 }
 static void ch_draw(void) {
-    int w, h; layout_size(&w, &h); int cols = w / 8 - 1, rows = (h - 56) / 10;
+    int w, h; layout_size(&w, &h); int cols = w / 8 - 1, rows = (h - 100) / 10;
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 14, 14, 18, 240);
     SDL_FRect all = { 0, 0, (float)w, (float)h }; SDL_RenderFillRect(ren, &all);
     char b[200]; SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
@@ -182,7 +233,7 @@ static void ch_draw(void) {
     SDL_SetRenderDrawColor(ren, 230, 230, 120, 255);
     SDL_RenderDebugText(ren, 4, fy, "Enter = toggle");
     SDL_RenderDebugText(ren, 4, fy + 11, "F4 = open, Esc = close");
-    if (!ch_codes) { SDL_SetRenderDrawColor(ren, 160, 160, 170, 255); SDL_RenderDebugText(ren, 4, 24, "No codes for this game."); SDL_RenderDebugText(ren, 4, 36, "Drop a usrcheat.dat on the window."); return; }
+    if (!ch_codes) { SDL_SetRenderDrawColor(ren, 160, 160, 170, 255); SDL_RenderDebugText(ren, 4, 24, "No codes for this game.");  return; }
     if (ch_sel < ch_top) ch_top = ch_sel; if (ch_sel >= ch_top + rows) ch_top = ch_sel - rows + 1;
     for (int r = 0; r < rows && ch_top + r < ch_nvis; r++) {
         Cheat *c = &g_cheats[ch_vis[ch_top + r]]; float y = 18 + r * 10;
@@ -193,7 +244,17 @@ static void ch_draw(void) {
     }
     if (ch_nvis) {                                                                         /* what the selected code says (e.g. "Press Select") */
         Cheat *c = &g_cheats[ch_vis[ch_sel]]; const char *t = c->unsupported ? "Not available in this version" : c->note;
-        if (t && *t) { SDL_SetRenderDrawColor(ren, 160, 200, 255, 255); char nb[200]; snprintf(nb, sizeof nb, "%s", t); nb[cols] = 0; SDL_RenderDebugText(ren, 4, fy - 14, nb); }
+        if (t && *t) {                                                                   /* word-wrapped, up to 5 lines above the footer */
+            SDL_SetRenderDrawColor(ren, 160, 200, 255, 255);
+            const char *lines[8]; int lens[8], n = 0; const char *p = t;
+            while (*p && n < 8) {
+                while (*p == ' ') p++; if (!*p) break;
+                int len = (int)strlen(p); if (len > cols) { len = cols; while (len > 0 && p[len] != ' ') len--; if (!len) len = cols; }
+                lines[n] = p; lens[n++] = len; p += len;
+            }
+            if (n > 5) n = 5;
+            for (int i = 0; i < n; i++) { char nb[64]; snprintf(nb, sizeof nb, "%.*s", lens[i], lines[i]); SDL_RenderDebugText(ren, 4, fy - 6 - 10.0f * (n - i), nb); }
+        }
     }
 }
 static void handle(int id) {
@@ -224,6 +285,8 @@ static void handle(int id) {
     case MI_OPEN_GAME: menu_open_path(base); break;
     case MI_OPEN_SETTINGS: { char p[700]; snprintf(p, sizeof p, "%ssettings.ini", base); settings_save(); menu_open_path(p); break; }
     case MI_WEBSITE: menu_open_path(REPO_URL); break;
+    case MI_DISCORD: menu_open_path(DISCORD_URL); break;
+    case MI_UPD_AUTO: g_set.update_check = !g_set.update_check; break;
     case MI_CHEATS: ch_open = !ch_open; if (ch_open) { ed_open = 0; ch_refilter(); } break;
     case MI_CHEATS_OFF: for (int i = 0; i < g_ncheats; i++) g_cheats[i].on = 0; cheats_save(); break;
     case MI_CONTROLS: ed_open = !ed_open; ed_wait = 0; if (ed_open && ch_open) handle(MI_CHEATS); if (!ed_open) controls_save(); break;
@@ -256,6 +319,13 @@ static void handle(int id) {
             int n = id - MI_SLOT1 + 1; if (n == g_set.save_slot) break;
             char m[200]; snprintf(m, sizeof m, "Switch to save slot %d?\nThe game restarts: anything not saved at a save point in the game is lost.", n);
             if (menu_confirm(win, "Save slot", m)) { rt_eeprom_flush(); g_set.save_slot = n; settings_save(); menu_relaunch(); running = 0; }
+            break;
+        }
+        if (id >= MI_LANG1 && id < MI_LANG1 + 5) {
+            int l = id - MI_LANG1 + 1;
+            if (!is_eu()) { menu_message(win, "Language", "The USA release only has English. The European release has English, French, German, Italian and Spanish (run the installer again with the European ROM)."); break; }
+            if (l == g_set.language) break;
+            g_set.language = l; cheats_language_tick(l, 1);                         /* takes effect at once; the game keeps it in its save */
             break;
         }
         if (id >= MI_VOL0 && id < MI_VOL0 + 5) { static const int v[5] = { 100, 75, 50, 25, 0 }; g_set.volume = v[id - MI_VOL0]; g_set.mute = 0; }
@@ -366,11 +436,12 @@ int main(int argc, char **argv) {
     rt_card_set_rom(rom);
     wramcnt = 3;
     rt_eeprom_init(savepath);
+    rt_language = memcmp(ram + 0x3FFE00 + 0xC, "BRPP", 4) ? 1 : g_set.language;     /* only the European release has more than English */
     arm9_init(); arm7_init();
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) { fprintf(stderr, "SDL_Init: %s\n", SDL_GetError()); return 3; }
     int lw, lh; layout_size(&lw, &lh);
-    win = SDL_CreateWindow(APP_TITLE, lw * g_set.window_scale, lh * g_set.window_scale, SDL_WINDOW_RESIZABLE);
+    win = SDL_CreateWindow(APP_TITLE " v" APP_VERSION, lw * g_set.window_scale, lh * g_set.window_scale, SDL_WINDOW_RESIZABLE);
     ren = win ? SDL_CreateRenderer(win, NULL) : NULL;
     if (!ren) { fprintf(stderr, "window/renderer: %s\n", SDL_GetError()); return 3; }
     menu_init(win);
@@ -378,24 +449,19 @@ int main(int argc, char **argv) {
     { SDL_AudioSpec spec = { SDL_AUDIO_S16, 2, 32768 }; astream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
       if (astream) { audio_apply(); SDL_ResumeAudioStreamDevice(astream); } else fprintf(stderr, "audio: %s\n", SDL_GetError()); }
     apply_layout(1); sync_menu(); ch_load();
+    int upd_shown = 0; if (g_set.update_check && argc < 3) upd_start(); else SDL_SetAtomicInt(&upd_state, 3);
     if (g_set.fullscreen) set_fullscreen(1);
 
     const Uint64 frame_ns = 1000000000ull * 263 * 355 * 6 / 33513982ull;   /* 59.8261 Hz: 263 lines x 355 dots x 6 cycles at 33.514 MHz */
     Uint64 next = SDL_GetTicksNS(), fps_t = next; unsigned fps_n = 0, save_tick = 0;
     while (running) {
+        if (!upd_shown && SDL_GetAtomicInt(&upd_state) == 1 && !paused) { upd_shown = 1; upd_ask(0); next = SDL_GetTicksNS(); }
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             switch (ev.type) {
             case SDL_EVENT_QUIT: running = 0; break;
             case SDL_EVENT_WINDOW_FOCUS_LOST: focused = 0; break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED: focused = 1; break;
-            case SDL_EVENT_DROP_FILE: {
-                const char *fn = ev.drop.data; size_t l = fn ? strlen(fn) : 0;
-                if (l > 4 && !SDL_strcasecmp(fn + l - 4, ".dat")) {
-                    char dst[800]; snprintf(dst, sizeof dst, "%susrcheat.dat", base);
-                    if (SDL_CopyFile(fn, dst)) { ch_load(); menu_message(win, "Cheats", ch_codes ? "usrcheat.dat updated." : "usrcheat.dat copied, but it has no codes for this game."); } else menu_message(win, "Cheats", "Could not copy the file.");
-                }
-                break; }
             case SDL_EVENT_GAMEPAD_ADDED: if (!pad) pad = SDL_OpenGamepad(ev.gdevice.which); break;
             case SDL_EVENT_GAMEPAD_REMOVED: if (pad && SDL_GetGamepadID(pad) == ev.gdevice.which) { SDL_CloseGamepad(pad); pad = NULL; } break;
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
@@ -414,6 +480,9 @@ int main(int argc, char **argv) {
                 case SDL_SCANCODE_F2: handle(g_set.layout == LAYOUT_STACKED ? MI_SIDE : g_set.layout == LAYOUT_SIDE ? MI_WIDE : MI_STACKED); break;
                 case SDL_SCANCODE_F3: { int i = 0; while (i < 5 && sizes[i] != g_set.window_scale) i++; handle(MI_SIZE1 + (i + 1) % 6); break; }
                 case SDL_SCANCODE_F4: handle(MI_CHEATS); break;
+                case SDL_SCANCODE_F5: handle(MI_LANG1 + g_set.language % 5); break;                 /* next language (European release) */
+                case SDL_SCANCODE_F6: handle(MI_UPDATE); break;
+                case SDL_SCANCODE_F7: handle(MI_DISCORD); break;
                 case SDL_SCANCODE_F10: handle(MI_BUG); break;
                 case SDL_SCANCODE_F9: handle(MI_SWAP); break;
                 case SDL_SCANCODE_F11: handle(MI_FULL); break;
@@ -445,6 +514,7 @@ int main(int argc, char **argv) {
             uint16_t ext; host_keys = poll_keys(&ext); host_ext = ext;
             gx_scale = g_set.res3d; gx_smooth = g_set.tex_smooth; rt_hd_text = g_set.hd_text;
             run_frame(); cheats_apply();
+            { int l = cheats_language_tick(g_set.language, 0); if (l != g_set.language) { g_set.language = l; settings_save(); sync_menu(); } }
             if (++save_tick >= 120) { save_tick = 0; rt_eeprom_flush(); }          /* a crash never loses more than ~2 s of saving */
         }
         audio_pump(idle);
@@ -471,7 +541,7 @@ int main(int argc, char **argv) {
         else { next += frame_ns; Uint64 now = SDL_GetTicksNS(); if (next > now) SDL_DelayPrecise(next - now); else if (now - next > 4 * frame_ns) next = now; }
         fps_n++;
         if (SDL_GetTicksNS() - fps_t >= 1000000000ull) {
-            char tt[160]; if (g_set.show_fps) snprintf(tt, sizeof tt, APP_TITLE "  [%u fps%s]", fps_n, turbo ? ", fast forward" : ""); else snprintf(tt, sizeof tt, "%s", APP_TITLE);
+            char tt[160]; if (g_set.show_fps) snprintf(tt, sizeof tt, APP_TITLE " v" APP_VERSION "  [%u fps%s]", fps_n, turbo ? ", fast forward" : ""); else snprintf(tt, sizeof tt, "%s", APP_TITLE " v" APP_VERSION);
             if (paused) strncat(tt, " - paused", sizeof tt - strlen(tt) - 1);
             SDL_SetWindowTitle(win, tt); fps_n = 0; fps_t = SDL_GetTicksNS();
         }

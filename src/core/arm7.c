@@ -39,7 +39,7 @@ static void fw_build(void) {
         u[0x1A] = 4;
         *(uint16_t *)(u + 0x58) = 0x0200; *(uint16_t *)(u + 0x5A) = 0x0200; u[0x5C] = 0x20; u[0x5D] = 0x20;   /* touch calibration */
         *(uint16_t *)(u + 0x5E) = 0x0E00; *(uint16_t *)(u + 0x60) = 0x0A00; u[0x62] = 0xE0; u[0x63] = 0xA0;
-        *(uint16_t *)(u + 0x64) = 0x0001;                        /* language: English */
+        *(uint16_t *)(u + 0x64) = (uint16_t)(rt_language >= 1 && rt_language <= 5 ? rt_language : 1);   /* language: 1 English, 2 French, 3 German, 4 Italian, 5 Spanish */
         *(uint16_t *)(u + 0x72) = crc16(u, 0x70, 0xFFFF);
         u[0x70] = 0; u[0x71] = 0;
     }
@@ -271,6 +271,7 @@ void a7_swi(Cpu *c, uint32_t num) {
 
 void arm7_init(void) {
     fw_build(); bios_tables();
+    memcpy(ram + 0x3FFC80, fw + 0x3FE00, 0x70);                  /* what the firmware boot leaves at 0x027FFC80: the owner info / settings (the game reads its language there) */
     cpu_init(&arm7_ctx, "arm7", 1, arm7_regions, ARM7_NREGIONS, 0x02380000u);
     arm7_ctx.io = io7; arm7_ctx.rd32 = a7_rd32; arm7_ctx.wr32 = a7_wr32; arm7_ctx.thumb = thumb_exec;
     arm7_ctx.irq_vec_addr = 0x0380FFFCu; arm7_ctx.bios_flag_addr = 0x0380FFF8u;
