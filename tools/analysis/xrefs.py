@@ -32,7 +32,7 @@ for pat in sys.argv[2:]:
         while b > 0 and 32 <= d[b - 1] < 127: b -= 1
         s = BASE + b
         end = d.index(b"\0", b)
-        print(f"{s:#x} {d[b:end].decode()!r}")
+        print(f"{s:#x} {d[b:end].decode("latin1")!r}")
         for a in xr.get(s, []):
             f = func_of(a)
             print(f"   ref at {a:#x} in func {f:#x}" if f else f"   ref at {a:#x}")
