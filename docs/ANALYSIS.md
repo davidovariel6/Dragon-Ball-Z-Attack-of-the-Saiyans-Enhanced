@@ -77,3 +77,8 @@ Note for the project: because the recomp lifts the game's own ARM9 code, the ori
 - SWI use is negligible (numbers 3, 11 and one 0x123456 semihost-style): BIOS calls are few (Div, CpuSet-like); implement as host helpers.
 - CP15/MCR/MRC and MSR/MRS appear ~100 times (cache/TCM/mode setup): treat as no-ops/emulated registers in the runtime.
 - Heavy use of `smull` (528, fixed-point math), `clz`, `smulbb`: ARMv5TE DSP multiplies must be lifted exactly.
+
+## armlift (ARM9 lifter) status
+- `tools/armlift` (Rust) discovers code (entry, push-lr starts, branch targets, switch-table branch runs, data pointers) and emits one C function per basic block: 139,716 instructions, 21,383 blocks, 0 undecodable words, ~18 MB of C in `build/gen` (git-ignored). Runtime ABI in `runtime/arm_rt.h`.
+- `tests/difftest.py` compares lifted code against Unicorn (ARM926) on random words/states: ~19k instructions across seeds, no real mismatch. Deliberately excluded: coprocessor/SWI/MRS/MSR, S-bit exception returns, pc used as operand with register shifts or as multiply operand, unaligned accesses (Unicorn behaves like ARMv6; the ARM9 rotates loads / aligns stores, which is what the lifter does), LDM/STM user-bank forms. `str pc` stores address+8 (ARMv5).
+- Next: runtime (bus/memory map, CP15/IRQ/SWI stubs, dispatcher, Thumb entries), then boot the entry point under a host harness and check progress headless.
