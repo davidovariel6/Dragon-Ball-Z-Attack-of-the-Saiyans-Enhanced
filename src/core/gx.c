@@ -34,7 +34,17 @@ static uint32_t gxstat_irq, gxstat_err;
 #define MAXPOLY 4096
 static Poly polys[MAXPOLY]; static int npoly;
 uint32_t gx_frame[256 * 192];                              /* last completed frame: 0xAARRGGBB, A = 0 where nothing was drawn */
-static float zbuf[256 * 192];
+int gx_scale = 1, gx_smooth = 0;                              /* Enhanced mode: render the 3D at gx_scale times the DS resolution, optionally with filtered textures */
+uint32_t *gx_hi;                                               /* the hi-res frame (0xAARRGGBB) when gx_scale > 1; gx_frame is then its 256x192 sample for the 2D compositor */
+static float *zbuf; static int buf_scale;
+static uint32_t *fbuf;                                         /* what the rasterizer writes: gx_frame at 1x, gx_hi otherwise */
+static int RW = 256, RH = 192, cur_scale = 1;                  /* size / scale of the pass being rasterized (the 1x pass always feeds the 2D compositor) */
+static void ensure_buffers(void) {
+    int S = gx_scale < 1 ? 1 : gx_scale > 8 ? 8 : gx_scale;
+    if (S != buf_scale || !zbuf) { free(zbuf); free(gx_hi); gx_hi = NULL; zbuf = malloc(sizeof(float) * (size_t)256 * S * 192 * S); if (S > 1) gx_hi = malloc(4 * (size_t)256 * S * 192 * S); buf_scale = S; }
+    gx_scale = S;
+}
+static void set_pass(int S) { cur_scale = S; RW = 256 * S; RH = 192 * S; fbuf = S > 1 ? gx_hi : gx_frame; }
 int gx_frames;
 
 static const uint8_t *g_io, *g_pal, *g_vram, *g_oam;
@@ -154,15 +164,79 @@ static int texel(const Poly *p, int u, int v, uint16_t *c) {
     return 0;
 }
 
+/* ---- a tiny thread pool: par_run(fn, arg, n) runs fn(0..n-1) on worker threads (the caller takes part) and returns when all are done ---- */
+#ifdef _WIN32
+#include <windows.h>
+typedef struct { void (*fn)(int, void *); void *arg; int next, n, done; } ParJob;
+static ParJob pj; static HANDLE pj_go, pj_fin; static LONG pj_workers_busy; static int pj_nthreads;
+static DWORD WINAPI par_worker(LPVOID u) {
+    (void)u;
+    for (;;) {
+        WaitForSingleObject(pj_go, INFINITE);
+        for (;;) { int i = (int)InterlockedIncrement((volatile LONG *)&pj.next) - 1; if (i >= pj.n) break; pj.fn(i, pj.arg); }
+        if (InterlockedDecrement(&pj_workers_busy) == 0) SetEvent(pj_fin);
+    }
+    return 0;
+}
+static void par_run(void (*fn)(int, void *), void *arg, int n) {
+    if (!pj_nthreads) {
+        SYSTEM_INFO si; GetSystemInfo(&si); pj_nthreads = (int)si.dwNumberOfProcessors - 1; if (pj_nthreads > 7) pj_nthreads = 7; if (pj_nthreads < 1) pj_nthreads = 1;
+        pj_go = CreateSemaphoreW(NULL, 0, 64, NULL); pj_fin = CreateEventW(NULL, FALSE, FALSE, NULL);
+        for (int i = 0; i < pj_nthreads; i++) CloseHandle(CreateThread(NULL, 0, par_worker, NULL, 0, NULL));
+    }
+    pj.fn = fn; pj.arg = arg; pj.n = n; pj.next = 0; pj_workers_busy = pj_nthreads;
+    ReleaseSemaphore(pj_go, pj_nthreads, NULL);
+    for (;;) { int i = (int)InterlockedIncrement((volatile LONG *)&pj.next) - 1; if (i >= pj.n) break; fn(i, arg); }
+    WaitForSingleObject(pj_fin, INFINITE);
+}
+#else
+#include <pthread.h>
+#include <unistd.h>
+typedef struct { void (*fn)(int, void *); void *arg; int i; } ParArg;
+static void *par_thunk(void *u) { ParArg *x = u; x->fn(x->i, x->arg); return NULL; }
+static void par_run(void (*fn)(int, void *), void *arg, int n) {            /* simple: one thread per band, joined at the end */
+    pthread_t th[64]; ParArg a[64]; if (n > 64) n = 64;
+    for (int i = 1; i < n; i++) { a[i].fn = fn; a[i].arg = arg; a[i].i = i; pthread_create(&th[i], NULL, par_thunk, &a[i]); }
+    fn(0, arg);
+    for (int i = 1; i < n; i++) pthread_join(th[i], NULL);
+}
+#endif
+
+/* Decoded texels, cached per frame: the same texture is sampled many times per frame, and at hi-res thousands of times per texel. */
+typedef struct { uint32_t tp, pltt, gen, frame; int w, h; size_t cap; uint32_t *val, *stamp; int used; } TexCache;      /* frame: last frame that handed this entry out */
+static TexCache tcache[256]; static int tcache_next; static uint32_t tc_gen = 1;
+static TexCache *tcache_get(const Poly *p) {
+    uint32_t key = p->texparam & ~0x30000u;                        /* the repeat / flip bits do not change the texels */
+    for (int i = 0; i < 256; i++) if (tcache[i].used && tcache[i].tp == key && tcache[i].pltt == p->pltt) { tcache[i].frame = tc_gen; return &tcache[i]; }
+    TexCache *e = NULL;                                            /* a free slot, or one that no triangle of this frame points to */
+    for (int k = 0; k < 256 && !e; k++) { TexCache *c = &tcache[(tcache_next + k) % 256]; if (!c->used || c->frame != tc_gen) { e = c; tcache_next = (tcache_next + k + 1) % 256; } }
+    if (!e) return NULL;                                           /* all 256 in use this frame: the caller falls back to decoding the texel every time */
+    int w = 8 << ((p->texparam >> 20) & 7), h = 8 << ((p->texparam >> 23) & 7); size_t need = (size_t)w * h;
+    if (!e->used || e->cap < need) {
+        uint32_t *nv = malloc(4 * need), *ns = malloc(4 * need);
+        if (!nv || !ns) { free(nv); free(ns); return NULL; }
+        free(e->val); free(e->stamp); e->val = nv; e->stamp = ns; e->cap = need;
+    }
+    e->used = 1; e->frame = tc_gen; e->tp = key; e->pltt = p->pltt; e->w = w; e->h = h; memset(e->stamp, 0, 4 * need);
+    return e;
+}
+static inline int texel_c(TexCache *e, const Poly *p, int u, int v, uint16_t *c) {      /* texel(), remembered for this frame */
+    if (!e || u < 0 || v < 0 || u >= e->w || v >= e->h) return texel(p, u, v, c);                  /* no cache entry (cache full) or out of range: decode directly */
+    size_t i = (size_t)v * e->w + u;
+    if (__atomic_load_n(&e->stamp[i], __ATOMIC_ACQUIRE) != tc_gen) { uint16_t cc = 0; int a = texel(p, u, v, &cc); uint32_t val = (uint32_t)a << 16 | cc; e->val[i] = val; __atomic_store_n(&e->stamp[i], tc_gen, __ATOMIC_RELEASE); *c = cc; return a; }   /* several threads may decode the same texel: same value */
+    uint32_t val = e->val[i]; *c = (uint16_t)(val & 0xFFFF); return (int)(val >> 16);
+}
+
 /* ---------------------------------------------------------------- rasterizer ---- */
 typedef struct { double x, y, z, iw, r, g, b, s, t; } SV;      /* screen vertex, attributes pre-divided by w */
 
-static void raster_tri(const Poly *p, const SV *a, const SV *b, const SV *c, int front, int tex_on, int blend_on) {
+static void raster_tri(const Poly *p, const SV *a, const SV *b, const SV *c, int front, int tex_on, int blend_on, TexCache *tce, int y_lo, int y_hi) {
     double area = (b->x - a->x) * (c->y - a->y) - (b->y - a->y) * (c->x - a->x);
     if (fabs(area) < 1e-9) return;
+    const double inva = 1.0 / area;
     int minx = (int)floor(fmin(a->x, fmin(b->x, c->x))), maxx = (int)ceil(fmax(a->x, fmax(b->x, c->x)));
     int miny = (int)floor(fmin(a->y, fmin(b->y, c->y))), maxy = (int)ceil(fmax(a->y, fmax(b->y, c->y)));
-    if (minx < 0) minx = 0; if (miny < 0) miny = 0; if (maxx > 255) maxx = 255; if (maxy > 191) maxy = 191;
+    if (minx < 0) minx = 0; if (miny < 0) miny = 0; if (maxx > RW - 1) maxx = RW - 1; if (miny < y_lo) miny = y_lo; if (maxy > y_hi - 1) maxy = y_hi - 1;
     int alpha_p = (p->attr >> 16) & 31, mode = (p->attr >> 4) & 3, depth_eq = (p->attr >> 14) & 1, wire = alpha_p == 0;
     if (wire) alpha_p = 31;
     int use_tex = tex_on && ((p->texparam >> 26) & 7) != 0;
@@ -171,36 +245,49 @@ static void raster_tri(const Poly *p, const SV *a, const SV *b, const SV *c, int
     (void)front;
     for (int y = miny; y <= maxy; y++) for (int x = minx; x <= maxx; x++) {
         double px = x + 0.5, py = y + 0.5;
-        double w0 = ((b->x - px) * (c->y - py) - (b->y - py) * (c->x - px)) / area;
-        double w1 = ((c->x - px) * (a->y - py) - (c->y - py) * (a->x - px)) / area;
+        double w0 = ((b->x - px) * (c->y - py) - (b->y - py) * (c->x - px)) * inva;
+        double w1 = ((c->x - px) * (a->y - py) - (c->y - py) * (a->x - px)) * inva;
         double w2 = 1.0 - w0 - w1;
         if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
         double z = w0 * a->z + w1 * b->z + w2 * c->z;
         double d = (z + 1.0) * 0.5; if (d < 0 || d > 1) continue;
-        int o = y * 256 + x;
+        int o = y * RW + x;
         if (depth_eq) { if (fabs(d - zbuf[o]) > 0.0002) continue; } else if (!(d < zbuf[o])) continue;
         double iw = w0 * a->iw + w1 * b->iw + w2 * c->iw; if (iw <= 0) continue;
-        double r = (w0 * a->r + w1 * b->r + w2 * c->r) / iw, g = (w0 * a->g + w1 * b->g + w2 * c->g) / iw, bl = (w0 * a->b + w1 * b->b + w2 * c->b) / iw;
+        const double rin = 1.0 / iw;
+        double r = (w0 * a->r + w1 * b->r + w2 * c->r) * rin, g = (w0 * a->g + w1 * b->g + w2 * c->g) * rin, bl = (w0 * a->b + w1 * b->b + w2 * c->b) * rin;
         int ta = 31;
         if (use_tex) {
-            double s = (w0 * a->s + w1 * b->s + w2 * c->s) / iw, t = (w0 * a->t + w1 * b->t + w2 * c->t) / iw;
-            int u = (int)floor(s), v = (int)floor(t);
-            if (rs) { int k = u >= 0 ? u / sw : -((-u + sw - 1) / sw); int um = u - k * sw; u = (fs && (k & 1)) ? sw - 1 - um : um; } else { if (u < 0) u = 0; if (u >= sw) u = sw - 1; }
-            if (rt) { int k = v >= 0 ? v / th : -((-v + th - 1) / th); int vm = v - k * th; v = (ft && (k & 1)) ? th - 1 - vm : vm; } else { if (v < 0) v = 0; if (v >= th) v = th - 1; }
-            uint16_t tc; ta = texel(p, u, v, &tc);
-            double tr = (tc & 31) / 31.0, tg = ((tc >> 5) & 31) / 31.0, tb = ((tc >> 10) & 31) / 31.0;
+            double s = (w0 * a->s + w1 * b->s + w2 * c->s) * rin, t = (w0 * a->t + w1 * b->t + w2 * c->t) * rin;
+            uint16_t tc; double tr, tg, tb;
+            #define WRAPUV(uu, vv) do { if (rs) { int k = uu >= 0 ? uu / sw : -((-uu + sw - 1) / sw); int um = uu - k * sw; uu = (fs && (k & 1)) ? sw - 1 - um : um; } else { if (uu < 0) uu = 0; if (uu >= sw) uu = sw - 1; } \
+                                       if (rt) { int k = vv >= 0 ? vv / th : -((-vv + th - 1) / th); int vm = vv - k * th; vv = (ft && (k & 1)) ? th - 1 - vm : vm; } else { if (vv < 0) vv = 0; if (vv >= th) vv = th - 1; } } while (0)
+            if (gx_smooth && cur_scale > 1) {                   /* Enhanced: bilinear filter of the four nearest texels, weighted by their alpha */
+                double fu = s - 0.5, fv = t - 0.5; int u0 = (int)floor(fu), v0 = (int)floor(fv); double ax = fu - u0, ay = fv - v0, sr = 0, sg = 0, sb = 0, sa = 0;
+                for (int k = 0; k < 4; k++) {
+                    int uu = u0 + (k & 1), vv = v0 + (k >> 1); double wgt = ((k & 1) ? ax : 1 - ax) * ((k >> 1) ? ay : 1 - ay); WRAPUV(uu, vv);
+                    uint16_t c4; int a4 = texel_c(tce, p, uu, vv, &c4); double wa = wgt * a4;
+                    sr += (c4 & 31) * wa; sg += ((c4 >> 5) & 31) * wa; sb += ((c4 >> 10) & 31) * wa; sa += wa;
+                }
+                if (sa > 0) { tr = sr / sa / 31.0; tg = sg / sa / 31.0; tb = sb / sa / 31.0; } else { tr = tg = tb = 0; }
+                ta = (int)(sa + 0.5);
+            } else {
+                int u = (int)floor(s), v = (int)floor(t); WRAPUV(u, v);
+                ta = texel_c(tce, p, u, v, &tc);
+                tr = (tc & 31) / 31.0; tg = ((tc >> 5) & 31) / 31.0; tb = ((tc >> 10) & 31) / 31.0;
+            }
             if (mode == 1) { double k = ta / 31.0; r = tr * k + r * (1 - k); g = tg * k + g * (1 - k); bl = tb * k + bl * (1 - k); ta = 31; }
             else { r *= tr; g *= tg; bl *= tb; }
         }
         int pa = ta * alpha_p / 31; if (pa <= 0) continue;
         if (r < 0) r = 0; if (r > 1) r = 1; if (g < 0) g = 0; if (g > 1) g = 1; if (bl < 0) bl = 0; if (bl > 1) bl = 1;
         uint32_t R = (uint32_t)(r * 255), G = (uint32_t)(g * 255), B = (uint32_t)(bl * 255);
-        uint32_t old = gx_frame[o];
+        uint32_t old = fbuf[o];
         if (pa < 31 && blend_on && (old >> 24)) {
             uint32_t oa = (old >> 24) ? 1 : 0; (void)oa;
             R = (R * pa + ((old >> 16) & 255) * (31 - pa)) / 31; G = (G * pa + ((old >> 8) & 255) * (31 - pa)) / 31; B = (B * pa + (old & 255) * (31 - pa)) / 31;
         }
-        gx_frame[o] = 0xFF000000u | (R << 16) | (G << 8) | B;
+        fbuf[o] = 0xFF000000u | (R << 16) | (G << 8) | B;
         if (pa >= 31 || ((p->attr >> 11) & 1)) zbuf[o] = (float)d;
     }
 }
@@ -221,11 +308,19 @@ static void clip_plane(Clip *c, int axis_z, int sign) {          /* keep points 
     *c = o;
 }
 
-static void render_frame(void) {
+typedef struct { const Poly *p; SV a, b, c; int front; TexCache *tce; } Tri;
+static Tri *tris; static int ntri, captri, tri_tex_on, tri_blend_on;
+static void band_job(int band, void *arg) {                     /* every band sees all triangles in order, so the result equals the single-threaded one */
+    (void)arg; int bands = cur_scale > 1 ? 8 : 1, y0 = RH * band / bands, y1 = RH * (band + 1) / bands;
+    for (int i = 0; i < ntri; i++) raster_tri(tris[i].p, &tris[i].a, &tris[i].b, &tris[i].c, tris[i].front, tri_tex_on, tri_blend_on, tris[i].tce, y0, y1);
+}
+static void render_pass(int S) {
+    set_pass(S);
     uint32_t cc = *(uint32_t *)(g_io + 0x350), cd = *(uint16_t *)(g_io + 0x354) & 0x7FFF;
     uint32_t ccol = cc & 0x7FFF, calpha = (cc >> 16) & 31;
     uint32_t bg = calpha ? (0xFF000000u | (((ccol & 31) * 255 / 31) << 16) | ((((ccol >> 5) & 31) * 255 / 31) << 8) | (((ccol >> 10) & 31) * 255 / 31)) : 0;
-    for (int i = 0; i < 256 * 192; i++) { gx_frame[i] = bg; zbuf[i] = cd / 32767.0f; }
+    ntri = 0;
+    for (int i = 0; i < RW * RH; i++) { fbuf[i] = bg; zbuf[i] = cd / 32767.0f; }
     uint32_t d3 = *(uint32_t *)(g_io + 0x60); int tex_on = d3 & 1, blend_on = (d3 >> 3) & 1;
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < npoly; i++) {
         Poly *p = &polys[i]; int alpha = (p->attr >> 16) & 31, trans = alpha > 0 && alpha < 31;
@@ -238,15 +333,28 @@ static void render_frame(void) {
         for (int k = 0; k < c.n; k++) {
             const Vtx *v = &c.v[k]; double iw = 1.0 / v->w;
             double xn = v->x * iw, yn = v->y * iw;
-            s[k].x = vp_x1 + (xn + 1) * 0.5 * (double)(vp_x2 - vp_x1 + 1);
-            s[k].y = 191.0 - (vp_y1 + (yn + 1) * 0.5 * (double)(vp_y2 - vp_y1 + 1));
+            s[k].x = cur_scale * (vp_x1 + (xn + 1) * 0.5 * (double)(vp_x2 - vp_x1 + 1));
+            s[k].y = cur_scale * (191.0 - (vp_y1 + (yn + 1) * 0.5 * (double)(vp_y2 - vp_y1 + 1)));
             s[k].z = v->z * iw; s[k].iw = iw; s[k].r = v->r * iw; s[k].g = v->g * iw; s[k].b = v->b * iw; s[k].s = v->s * iw; s[k].t = v->t * iw;
         }
         double area = 0; for (int k = 0; k < c.n; k++) { const SV *a = &s[k], *b = &s[(k + 1) % c.n]; area += a->x * b->y - b->x * a->y; }
         int front = area < 0;                                    /* y is flipped: CCW in NDC is negative here */
         if (front ? !((p->attr >> 7) & 1) : !((p->attr >> 6) & 1)) continue;
-        for (int k = 1; k + 1 < c.n; k++) raster_tri(p, &s[0], &s[k], &s[k + 1], front, tex_on, blend_on);
+        TexCache *tce = tex_on && ((p->texparam >> 26) & 7) ? tcache_get(p) : NULL;
+        for (int k = 1; k + 1 < c.n; k++) {
+            if (ntri == captri) { captri = captri ? captri * 2 : 1024; tris = realloc(tris, sizeof(Tri) * captri); }
+            Tri *t = &tris[ntri++]; t->p = p; t->a = s[0]; t->b = s[k]; t->c = s[k + 1]; t->front = front; t->tce = tce;
+        }
     }
+    tri_tex_on = tex_on; tri_blend_on = blend_on;
+    int bands = cur_scale > 1 ? 8 : 1;
+    if (bands == 1) band_job(0, NULL); else par_run(band_job, NULL, bands);
+}
+
+static void render_frame(void) {
+    ensure_buffers(); tc_gen++;
+    if (gx_scale > 1) render_pass(gx_scale);                      /* hi-res picture for Enhanced mode */
+    render_pass(1);                                               /* the DS-resolution frame the 2D compositor uses: identical to Classic mode */
 }
 
 /* ---------------------------------------------------------------- command processor ---- */

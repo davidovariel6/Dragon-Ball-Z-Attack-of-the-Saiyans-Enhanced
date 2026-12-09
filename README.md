@@ -76,7 +76,8 @@ Work in progress. The full list, what is verified and what is next is in the **[
 | Save slots, bug report, update check | Working |
 | Widescreen layout | Working |
 | Linux / Steam Deck (`Install.sh`) | Builds and runs (tested under WSL) |
-| Hi-res 3D, HD text | Planned |
+| Hi-res 3D (Enhanced mode) | Working |
+| HD text | Planned |
 
 ## How it works
 

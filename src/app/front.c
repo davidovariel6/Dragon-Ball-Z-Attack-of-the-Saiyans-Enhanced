@@ -22,6 +22,7 @@ static uint32_t fb[2][256 * 192];
 static char base[600], datadir[700], rompath[800], savepath[700];
 static int running = 1, paused, turbo, focused = 1, mouse;
 static SDL_Gamepad *pad;
+static SDL_Texture *texhi; static int texhi_w, texhi_h;                  /* Enhanced: the hi-res 3D screen */
 static int ch_open, ch_sel, ch_top; static int ch_vis[CHEATS_MAX + 1], ch_nvis; static int ch_codes;
 static char ch_dat[800], ch_ini[800];
 static int ed_open, ed_row, ed_col, ed_wait;                 /* Controls editor: open, selected row, column (0 key / 1 pad), waiting for a press */
@@ -72,7 +73,7 @@ static void sync_menu(void) {
     menu_check(MI_PAUSE, paused); menu_check(MI_TURBO, turbo); menu_check(MI_MUTE, g_set.mute);
     static const int vols[5] = { 100, 75, 50, 25, 0 };
     for (int i = 0; i < 5; i++) menu_check(MI_VOL0 + i, g_set.volume == vols[i]);
-    menu_check(MI_CLASSIC, 1); menu_check(MI_RES1, 1); menu_check(MI_SMOOTH, g_set.smooth);
+    menu_check(MI_CLASSIC, g_set.res3d == 1); menu_check(MI_ENHANCED, g_set.res3d > 1); menu_check(MI_RES1, g_set.res3d == 1); menu_check(MI_RES2, g_set.res3d == 2); menu_check(MI_RES4, g_set.res3d == 4); menu_check(MI_RES8, g_set.res3d == 8); menu_check(MI_TEXSMOOTH, g_set.tex_smooth); menu_check(MI_SMOOTH, g_set.smooth);
     menu_check(MI_STACKED, g_set.layout == LAYOUT_STACKED); menu_check(MI_SIDE, g_set.layout == LAYOUT_SIDE); menu_check(MI_WIDE, g_set.layout == LAYOUT_WIDE);
     for (int i = 0; i < 4; i++) { menu_check(MI_WCORNER + i, g_set.wide_corner == i); static const int o[4] = { 100, 75, 50, 25 }; menu_check(MI_WOP + i, g_set.wide_opacity == o[i]); }
     for (int i = 0; i < 3; i++) { static const int z[3] = { 25, 33, 50 }; menu_check(MI_WSIZE + i, g_set.wide_size == z[i]); }
@@ -234,6 +235,12 @@ static void handle(int id) {
     case MI_SIDE: g_set.layout = LAYOUT_SIDE; apply_layout(1); break;
     case MI_WIDE: g_set.layout = LAYOUT_WIDE; apply_layout(1); break;
     case MI_WAUTO: g_set.wide_autohide = !g_set.wide_autohide; break;
+    case MI_CLASSIC: case MI_RES1: g_set.res3d = 1; break;
+    case MI_ENHANCED: if (g_set.res3d == 1) g_set.res3d = 4; break;
+    case MI_RES2: g_set.res3d = 2; break;
+    case MI_RES4: g_set.res3d = 4; break;
+    case MI_RES8: g_set.res3d = 8; break;
+    case MI_TEXSMOOTH: g_set.tex_smooth = !g_set.tex_smooth; break;
     case MI_SWAP: g_set.swap_screens = !g_set.swap_screens; break;
     case MI_INTEGER: g_set.integer_scaling = !g_set.integer_scaling; apply_layout(0); break;
     case MI_FULL: set_fullscreen(!g_set.fullscreen); break;
@@ -433,20 +440,26 @@ int main(int argc, char **argv) {
         touch_down = mouse && !idle;
         if (!idle) {
             uint16_t ext; host_keys = poll_keys(&ext); host_ext = ext;
+            gx_scale = g_set.res3d; gx_smooth = g_set.tex_smooth;
             run_frame(); cheats_apply();
             if (++save_tick >= 120) { save_tick = 0; rt_eeprom_flush(); }          /* a crash never loses more than ~2 s of saving */
         }
         audio_pump(idle);
         rt_render_screens(fb[0], fb[1]);
         for (int i = 0; i < 2; i++) SDL_UpdateTexture(tex[i], NULL, fb[i], 256 * 4);
+        SDL_Texture *show[2] = { tex[0], tex[1] };
+        if (rt_hires_screen >= 0 && rt_hires) {                                     /* Enhanced: the screen with the 3D layer at hi-res */
+            if (!texhi || texhi_w != rt_hires_w || texhi_h != rt_hires_h) { if (texhi) SDL_DestroyTexture(texhi); texhi = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, rt_hires_w, rt_hires_h); texhi_w = rt_hires_w; texhi_h = rt_hires_h; }
+            if (texhi) { SDL_SetTextureScaleMode(texhi, g_set.smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART); SDL_UpdateTexture(texhi, NULL, rt_hires, rt_hires_w * 4); show[rt_hires_screen] = texhi; }
+        }
         SDL_SetRenderDrawColor(ren, 22, 22, 25, 255); SDL_RenderClear(ren);
         SDL_FRect t, b; screen_rects(&t, &b);
-        for (int i = 0; i < 2; i++) { SDL_SetTextureBlendMode(tex[i], SDL_BLENDMODE_BLEND); SDL_SetTextureAlphaMod(tex[i], 255); }
+        for (int i = 0; i < 2; i++) { SDL_SetTextureBlendMode(show[i], SDL_BLENDMODE_BLEND); SDL_SetTextureAlphaMod(show[i], 255); }
         if (small_screen >= 0) {                                                       /* widescreen: the big screen first, the small one on top with its opacity */
             int hide = g_set.wide_autohide && !mouse && SDL_GetTicksNS() - last_mouse_ns > 3000000000ull;
-            SDL_RenderTexture(ren, tex[1 - small_screen], NULL, small_screen ? &t : &b);
-            if (!hide) { SDL_SetTextureAlphaMod(tex[small_screen], (Uint8)(g_set.wide_opacity * 255 / 100)); SDL_RenderTexture(ren, tex[small_screen], NULL, small_screen ? &b : &t); }
-        } else { SDL_RenderTexture(ren, tex[0], NULL, &t); SDL_RenderTexture(ren, tex[1], NULL, &b); }
+            SDL_RenderTexture(ren, show[1 - small_screen], NULL, small_screen ? &t : &b);
+            if (!hide) { SDL_SetTextureAlphaMod(show[small_screen], (Uint8)(g_set.wide_opacity * 255 / 100)); SDL_RenderTexture(ren, show[small_screen], NULL, small_screen ? &b : &t); }
+        } else { SDL_RenderTexture(ren, show[0], NULL, &t); SDL_RenderTexture(ren, show[1], NULL, &b); }
         if (ed_open) ed_draw();
         if (ch_open) ch_draw();
         SDL_RenderPresent(ren);

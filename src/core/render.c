@@ -9,6 +9,7 @@ void rt_video_state(const uint8_t **io, const uint8_t **pal, const uint8_t **vra
 static const uint8_t *g_io, *g_pal, *g_vram, *g_oam, *g_banks;   /* g_vram: per-region view for BG/OBJ, g_banks: raw banks in LCDC layout */
 const uint8_t *rt_vram_banks(void);
 static int dbg_on, env_ready; static uint32_t layer_mask = 0xFFFFFFFFu;   /* DBZ_DBG / DBZ_LAYERS, read once */
+uint32_t *rt_hires; int rt_hires_w, rt_hires_h, rt_hires_screen = -1;
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 static uint32_t rd32l(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
 static uint32_t rgb(uint16_t c) { uint32_t r = (c & 31) << 3, g = ((c >> 5) & 31) << 3, b = ((c >> 10) & 31) << 3; return (r << 16) | (g << 8) | b; }
@@ -141,6 +142,7 @@ static void draw_obj(Px *line, int y, int eng, uint32_t dispcnt) {
     }
 }
 
+static uint8_t m3d[256 * 192];                                  /* engine A: 1 where the visible pixel is the 3D layer (for the hi-res composition) */
 static void render_engine(uint32_t *fb, int eng) {
     uint32_t regb = eng ? 0x1000 : 0;
     uint32_t dispcnt = rd32l(g_io + regb);
@@ -188,6 +190,7 @@ static void render_engine(uint32_t *fb, int eng) {
             if (((mb >> 14) & 3) == 1 && mf) { uint32_t o = 0; for (int sh = 0; sh < 24; sh += 8) { uint32_t v = (c >> sh) & 255; v += (255 - v) * mf / 16; o |= v << sh; } c = o; }
             else if (((mb >> 14) & 3) == 2 && mf) { uint32_t o = 0; for (int sh = 0; sh < 24; sh += 8) { uint32_t v = (c >> sh) & 255; v -= v * mf / 16; o |= v << sh; } c = o; }
             fb[y * 256 + x] = c;
+            if (!eng) m3d[y * 256 + x] = mode == 1 && (dispcnt & 8) && line[x].set && line[x].layer == 0 && (layer_mask & 1);
         }
     }
 }
@@ -201,6 +204,24 @@ void rt_render_screens(uint32_t *top, uint32_t *bottom) {
     uint32_t powcnt = rd16(g_io + 0x304);
     if (getenv("DBZ_REGS")) { fprintf(stderr, "[regs] powcnt %04X\n", powcnt); for (int e = 0; e < 2; e++) { uint32_t rb = e ? 0x1000 : 0; fprintf(stderr, "[regs] eng %c dispcnt %08X bgcnt %04X %04X %04X %04X\n", 'A' + e, rd32l(g_io + rb), rd16(g_io + rb + 8), rd16(g_io + rb + 10), rd16(g_io + rb + 12), rd16(g_io + rb + 14)); } }
     memcpy(top, (powcnt & 0x8000) ? a : b, sizeof a); memcpy(bottom, (powcnt & 0x8000) ? b : a, sizeof a);
+    /* Enhanced mode: the screen of engine A again at gx_scale times the size: its 2D picture enlarged by pixel repetition, and where the 3D layer is what you see, the hi-res 3D pixel
+       (corrected by the ratio of the composed colour to the DS-resolution 3D colour, which keeps fades and blends) */
+    rt_hires_screen = -1;
+    if (gx_scale > 1 && gx_hi) {
+        int S = gx_scale, W = 256 * S; static uint32_t *hb; static int hb_n; if (hb_n != S) { free(hb); hb = malloc(4 * (size_t)W * 192 * S); hb_n = S; }
+        for (int y = 0; y < 192; y++) for (int x = 0; x < 256; x++) {
+            uint32_t L = a[y * 256 + x], C3 = gx_frame[y * 256 + x] & 0xFFFFFF; int is3 = m3d[y * 256 + x];
+            for (int sy = 0; sy < S; sy++) for (int sx = 0; sx < S; sx++) {
+                uint32_t out = L, H = gx_hi[(y * S + sy) * W + x * S + sx];
+                if (is3 && (H >> 24)) {
+                    if (L == C3) out = H & 0xFFFFFF;
+                    else { out = 0; for (int sh = 0; sh < 24; sh += 8) { int h = (H >> sh) & 255, c3 = (C3 >> sh) & 255, l = (L >> sh) & 255; int v = c3 > 8 ? h * l / c3 : h + (l - c3); if (v < 0) v = 0; if (v > 255) v = 255; out |= (uint32_t)v << sh; } }
+                }
+                hb[(y * S + sy) * W + x * S + sx] = out;
+            }
+        }
+        rt_hires = hb; rt_hires_w = W; rt_hires_h = 192 * S; rt_hires_screen = (powcnt & 0x8000) ? 0 : 1;
+    }
 }
 
 void rt_dump_screens(const char *prefix) {
@@ -214,5 +235,9 @@ void rt_dump_screens(const char *prefix) {
         const uint32_t *src = s ? bot : top;
         for (int i = 0; i < 256 * 192; i++) { fputc((src[i] >> 16) & 255, f); fputc((src[i] >> 8) & 255, f); fputc(src[i] & 255, f); }
         fclose(f);
+    }
+    if (rt_hires_screen >= 0 && rt_hires) {                      /* Enhanced: also the hi-res picture of the 3D screen */
+        snprintf(name, sizeof name, "%s_hires.ppm", prefix); FILE *f = fopen(name, "wb");
+        if (f) { fprintf(f, "P6\n%d %d\n255\n", rt_hires_w, rt_hires_h); for (int i = 0; i < rt_hires_w * rt_hires_h; i++) { fputc((rt_hires[i] >> 16) & 255, f); fputc((rt_hires[i] >> 8) & 255, f); fputc(rt_hires[i] & 255, f); } fclose(f); }
     }
 }

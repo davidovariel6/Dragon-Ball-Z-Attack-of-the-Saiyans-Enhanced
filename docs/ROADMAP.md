@@ -4,9 +4,9 @@
 
 **Where DBZ Attack of the Saiyans Enhanced stands and what comes next.**
 
-![Done](https://img.shields.io/badge/done-14-2f855a?style=flat-square)
-![In progress](https://img.shields.io/badge/in%20progress-2-b7791f?style=flat-square)
-![Planned](https://img.shields.io/badge/planned-3-4a5568?style=flat-square)
+![Done](https://img.shields.io/badge/done-12-2f855a?style=flat-square)
+![In progress](https://img.shields.io/badge/in%20progress-1-b7791f?style=flat-square)
+![Planned](https://img.shields.io/badge/planned-1-4a5568?style=flat-square)
 
 *Last updated: 2026-12-09*
 
@@ -27,7 +27,8 @@
 | 7 | USA ROM support | ✅ Done |
 | 8 | Cheats from `usrcheat.dat` | ✅ Done |
 | 9 | Gamepad + controls editor | ✅ Done |
-| 10 | Enhanced mode (hi-res 3D) | ⬜ Planned |
+| 10 | Enhanced mode: hi-res 3D, smooth textures | ✅ Done |
+| 10b | HD text (sackchief-style) | ⬜ Planned |
 | 11 | Widescreen | ✅ Done (layout) |
 | 12 | Save slots, bug report, update check | ✅ Done |
 | 13 | Installer polish, Linux / Steam Deck | ✅ Done |
@@ -51,6 +52,7 @@
 - **Widescreen layout.** *View > Widescreen* (F2 cycles stacked / side by side / widescreen): the big DS screen in the middle of a 16:9 window, the other one small in a corner (4 corners, 25 / 33 / 50 % wide, opacity 100 / 75 / 50 / 25 %), *Dynamic* hides the small screen when the mouse rests. Swap (F9) trades the roles; touch input follows the scaled screen. Verified by screenshot (title screen). Note: this is a layout; the game itself still draws its 4:3 picture, a wider field of view for the 3D scenes is not part of it.
 - **Installer polish.** `VERSION` file and a `game/version.txt` stamp (version, build date, ROM SHA-1) shown in *Help > About*; the installer checks the ROM against the two tested dumps (EU / USA SHA-1) and warns about others; `Update.bat` pulls the project (git checkout) and rebuilds the game from `rom\game.nds`.
 - **Linux / Steam Deck.** `Install.sh <rom>`, `scripts/build.sh` (clang or gcc, SDL3 from the system or `SDL3_DIR`) and `src/app/menu_stub.c` (no menu bar: keys F1 / F2 / F4 / F10, SDL message boxes, save export / import via files in the game folder, curl for the update check). Verified: the generated code and the front end compile with gcc under WSL and the game runs there (dummy video / audio drivers) and writes its save. Not verified: `Install.sh` end to end (needs cargo there), real display / audio / gamepad on a Steam Deck.
+- **Enhanced mode (hi-res 3D).** *Graphics > Enhanced* with 3D resolution 2x / 4x / 8x and *Smooth textures* (bilinear, alpha weighted). The 3D engine rasterizes a second, hi-res frame on 8 parallel bands (a small thread pool, every band sees all polygons in order); the 2D engines still compose at DS resolution, and where the 3D layer is what you see, the hi-res pixel replaces the DS one (corrected by the ratio of the composed to the DS-resolution colour, so fades and blends survive). A separate exact 1x pass keeps the Classic picture bit-identical (verified: top and bottom screens equal at 1x and 4x). Textures are decoded once per frame (cache). Speed in the headless harness on this PC (CPU emulation included): 1x 408 fps, 2x 314, 4x 162, 8x 58 (3D scenes). Verified: the Kame House island frame at 4x shows the same scene as 1x; `dbz.exe` runs with `res3d = 4`.
 
 ## In progress
 
@@ -62,17 +64,18 @@
 
 *Lesson:* the "island ignores input" bug was the test harness silently dropping scripted inputs beyond 512 entries, not the game.
 
-## Planned (in this order)
+## Planned
 
-### 10. Enhanced mode
-Render the 3D at 2x to 8x on the GPU (OpenGL / SDL GPU), smooth textures.
+### 10b. HD text
 **HD text** like in sackchief's DQIX Enhanced (`docs/HD-TEXT.md` there): the game's letters are drawn again at full resolution with TrueType fonts. It needs the GPU compositor first: glyph routines are wrapped so every set pixel carries a tag (glyph, pixel, what was behind), the 2D line renderer reads the tags, and a compositor draws the letters from a font atlas over the picture; 16-colour textures with tagged texels are rebuilt larger for 3D text; labels that are pictures come from a hash table. So this item starts with the hi-res renderer, then the glyph routines of this game are found for the tags.
+
 
 ## Not verified yet
 - `Update.bat`, the SHA-1 check output in the wizard, Linux with a real display and on a Steam Deck.
 - USA: playing on to the save point and a USA save (the scripted route is timed for the EU text), the full installer run with a USA ROM, USA cheat codes in the game.
 - Export / Import save dialogs (the code behind them is tested; the native dialogs were not opened).
 - Cheats in a real fight: that the experience / AP multipliers (shift hook) really multiply, and that the save before the Radditz fight stays healthy with cheats on (the old report of a corrupted save: the first version ran codes wrongly: after a failed key condition it ran the rest of the code unconditionally, and the per-character load / store codes used wrong addresses; this could not be reproduced headless because the first fight cannot be reached automatically). The Cheats window and the new menu by eye.
+- Enhanced mode in the window by eye (the hi-res picture is only verified by dumped images), 8x speed on slower PCs, the extra detail in 3D battles (the island scene is mostly 2D).
 - Controls editor drawing and rebinding by eye, and a real gamepad (code builds, `controls.ini` round trip checked), folder picker in the wizard, *Reset* menu item.
 - The wizard on a PC without the build tools (winget installs).
 

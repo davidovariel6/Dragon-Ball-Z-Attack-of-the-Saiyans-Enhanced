@@ -18,6 +18,8 @@ typedef struct {
     int wide_size;              /* its width as % of the big screen: 25, 33, 50 */
     int wide_opacity;           /* 25..100 */
     int wide_autohide;          /* "dynamic": the small screen fades out when the mouse rests */
+    int res3d;                  /* 3D resolution: 1 = classic (DS), 2, 4 or 8 times = Enhanced */
+    int tex_smooth;             /* filtered textures in Enhanced mode */
     int save_slot;              /* 1..5: which save file (dbz.sav, dbz-slot2.sav ...) */
     int pause_unfocused;        /* pause while the window is in the background */
     char rom[520];              /* optional: path of the ROM, otherwise the first .nds in ../rom */
