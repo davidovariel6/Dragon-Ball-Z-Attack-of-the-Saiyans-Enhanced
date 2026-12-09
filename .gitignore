@@ -13,3 +13,9 @@ out/
 *.o
 *.obj
 target/
+
+# Claude Code files: local only, never on GitHub
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+.claude/
