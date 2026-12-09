@@ -22,7 +22,7 @@ static uint32_t fb[2][256 * 192];
 static char base[600], datadir[700], rompath[800], savepath[700];
 static int running = 1, paused, turbo, focused = 1, mouse;
 static SDL_Gamepad *pad;
-static SDL_Texture *texhi; static int texhi_w, texhi_h;                  /* Enhanced: the hi-res 3D screen */
+static SDL_Texture *texhi[2]; static int texhi_w[2], texhi_h[2];                  /* Enhanced: the hi-res 3D screen */
 static int ch_open, ch_sel, ch_top; static int ch_vis[CHEATS_MAX + 1], ch_nvis; static int ch_codes;
 static char ch_dat[800], ch_ini[800];
 static int ed_open, ed_row, ed_col, ed_wait;                 /* Controls editor: open, selected row, column (0 key / 1 pad), waiting for a press */
@@ -73,7 +73,7 @@ static void sync_menu(void) {
     menu_check(MI_PAUSE, paused); menu_check(MI_TURBO, turbo); menu_check(MI_MUTE, g_set.mute);
     static const int vols[5] = { 100, 75, 50, 25, 0 };
     for (int i = 0; i < 5; i++) menu_check(MI_VOL0 + i, g_set.volume == vols[i]);
-    menu_check(MI_CLASSIC, g_set.res3d == 1); menu_check(MI_ENHANCED, g_set.res3d > 1); menu_check(MI_RES1, g_set.res3d == 1); menu_check(MI_RES2, g_set.res3d == 2); menu_check(MI_RES4, g_set.res3d == 4); menu_check(MI_RES8, g_set.res3d == 8); menu_check(MI_TEXSMOOTH, g_set.tex_smooth); menu_check(MI_SMOOTH, g_set.smooth);
+    menu_check(MI_CLASSIC, g_set.res3d == 1); menu_check(MI_ENHANCED, g_set.res3d > 1); menu_check(MI_RES1, g_set.res3d == 1); menu_check(MI_RES2, g_set.res3d == 2); menu_check(MI_RES4, g_set.res3d == 4); menu_check(MI_RES8, g_set.res3d == 8); menu_check(MI_TEXSMOOTH, g_set.tex_smooth); menu_check(MI_HDTEXT, g_set.hd_text); menu_check(MI_SMOOTH, g_set.smooth);
     menu_check(MI_STACKED, g_set.layout == LAYOUT_STACKED); menu_check(MI_SIDE, g_set.layout == LAYOUT_SIDE); menu_check(MI_WIDE, g_set.layout == LAYOUT_WIDE);
     for (int i = 0; i < 4; i++) { menu_check(MI_WCORNER + i, g_set.wide_corner == i); static const int o[4] = { 100, 75, 50, 25 }; menu_check(MI_WOP + i, g_set.wide_opacity == o[i]); }
     for (int i = 0; i < 3; i++) { static const int z[3] = { 25, 33, 50 }; menu_check(MI_WSIZE + i, g_set.wide_size == z[i]); }
@@ -241,6 +241,7 @@ static void handle(int id) {
     case MI_RES4: g_set.res3d = 4; break;
     case MI_RES8: g_set.res3d = 8; break;
     case MI_TEXSMOOTH: g_set.tex_smooth = !g_set.tex_smooth; break;
+    case MI_HDTEXT: g_set.hd_text = !g_set.hd_text; break;
     case MI_SWAP: g_set.swap_screens = !g_set.swap_screens; break;
     case MI_INTEGER: g_set.integer_scaling = !g_set.integer_scaling; apply_layout(0); break;
     case MI_FULL: set_fullscreen(!g_set.fullscreen); break;
@@ -351,6 +352,7 @@ int main(int argc, char **argv) {
     if (!savepath[0]) { if (g_set.save_slot <= 1) snprintf(savepath, sizeof savepath, "%sdbz.sav", base); else snprintf(savepath, sizeof savepath, "%sdbz-slot%d.sav", base, g_set.save_slot); }
     if (!rompath[0] || !exists(rompath)) fail("No ROM found.\nPut your Dragon Ball Z - Attack of the Saiyans (EU or USA) .nds file into the rom folder, or run the installer.");
 
+    { char fd[800]; snprintf(fd, sizeof fd, "%s", datadir); rt_text_set_datadir(fd); }
     load(datadir, "arm9.bin", ram, 0x400000);
     load(datadir, "arm7.bin", ram + 0x380000, 0x80000);
     load(datadir, "header.bin", ram + 0x3FFE00, 0x200);
@@ -440,7 +442,7 @@ int main(int argc, char **argv) {
         touch_down = mouse && !idle;
         if (!idle) {
             uint16_t ext; host_keys = poll_keys(&ext); host_ext = ext;
-            gx_scale = g_set.res3d; gx_smooth = g_set.tex_smooth;
+            gx_scale = g_set.res3d; gx_smooth = g_set.tex_smooth; rt_hd_text = g_set.hd_text;
             run_frame(); cheats_apply();
             if (++save_tick >= 120) { save_tick = 0; rt_eeprom_flush(); }          /* a crash never loses more than ~2 s of saving */
         }
@@ -448,9 +450,10 @@ int main(int argc, char **argv) {
         rt_render_screens(fb[0], fb[1]);
         for (int i = 0; i < 2; i++) SDL_UpdateTexture(tex[i], NULL, fb[i], 256 * 4);
         SDL_Texture *show[2] = { tex[0], tex[1] };
-        if (rt_hires_screen >= 0 && rt_hires) {                                     /* Enhanced: the screen with the 3D layer at hi-res */
-            if (!texhi || texhi_w != rt_hires_w || texhi_h != rt_hires_h) { if (texhi) SDL_DestroyTexture(texhi); texhi = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, rt_hires_w, rt_hires_h); texhi_w = rt_hires_w; texhi_h = rt_hires_h; }
-            if (texhi) { SDL_SetTextureScaleMode(texhi, g_set.smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART); SDL_UpdateTexture(texhi, NULL, rt_hires, rt_hires_w * 4); show[rt_hires_screen] = texhi; }
+        for (int sc = 0; sc < 2; sc++) if (rt_hires_has[sc]) {                       /* Enhanced: this screen at hi-res (3D layer and / or HD text) */
+            int hw = 256 * rt_hires_scale, hh = 192 * rt_hires_scale;
+            if (!texhi[sc] || texhi_w[sc] != hw || texhi_h[sc] != hh) { if (texhi[sc]) SDL_DestroyTexture(texhi[sc]); texhi[sc] = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, hw, hh); texhi_w[sc] = hw; texhi_h[sc] = hh; }
+            if (texhi[sc]) { SDL_SetTextureScaleMode(texhi[sc], g_set.smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_PIXELART); SDL_UpdateTexture(texhi[sc], NULL, rt_hires_buf[sc], hw * 4); show[sc] = texhi[sc]; }
         }
         SDL_SetRenderDrawColor(ren, 22, 22, 25, 255); SDL_RenderClear(ren);
         SDL_FRect t, b; screen_rects(&t, &b);

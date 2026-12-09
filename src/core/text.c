@@ -1,0 +1,150 @@
+/* HD text (Enhanced mode, see docs/HD-TEXT.md): follows the glyphs the game draws into its tile canvases and draws them again at hi-res from a TrueType font.
+   The game has one routine that plots a letter into a 4 bit canvas in RAM (hooked at its entry by armlift: rt_glyph_hook); every pixel that routine changes is tagged with the
+   glyph instance; the 2D renderer leaves tagged pixels out of the hi-res picture and rt_text_draw puts the letters back at S times the size. MIT licensed. */
+#include "machine.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#define STB_TRUETYPE_IMPLEMENTATION
+#define STBTT_STATIC
+#include "../third_party/stb_truetype.h"
+
+#define CANVAS_BYTES 0x6000                    /* 32 tile columns x 24 tiles x 32 bytes: a 256 x 192 canvas of 4 bit pixels, column-major */
+#define CANVAS_NIB (CANVAS_BYTES * 2)
+#define MAXC 4
+#define NINST 8192
+
+int rt_hd_text;                                 /* set by the front end (settings hd_text) */
+typedef struct { uint32_t id; uint16_t ch; int16_t x, y; uint8_t w, h; uint8_t canvas; uint16_t npix; } Inst;
+static uint32_t cbase[MAXC]; static int ncanvas;
+static uint32_t tag[MAXC][CANVAS_NIB];           /* (instance id << 4) | pixel value, 0 = none */
+static Inst inst[NINST]; static uint32_t next_id = 1;
+static struct { int active, canvas, x0, y0, w, h; uint32_t id; uint8_t before[16 * 16]; } pend;
+static struct { uint32_t src, dst, len; } dma[24]; static int ndma;
+
+static int canvas_index(uint32_t base) {
+    for (int i = 0; i < ncanvas; i++) if (cbase[i] == base) return i;
+    if (ncanvas == MAXC) return -1;
+    cbase[ncanvas] = base; return ncanvas++;
+}
+static inline uint32_t nib_index(int x, int y) { return ((uint32_t)(x >> 3) * 768 + (uint32_t)y * 4 + (uint32_t)((x & 7) >> 1)) * 2 + (uint32_t)(x & 1); }
+static inline int canvas_nib(int c, uint32_t ni) { uint8_t b = ram[((cbase[c] & 0x3FFFFF) + (ni >> 1)) & 0x3FFFFF]; return (ni & 1) ? b >> 4 : b & 15; }
+
+static void flush_pending(void) {
+    if (!pend.active) return; pend.active = 0;
+    for (int yy = 0; yy < pend.h; yy++) for (int xx = 0; xx < pend.w; xx++) {
+        int x = pend.x0 + xx, y = pend.y0 + yy; if (x < 0 || y < 0 || x >= 256 || y >= 192) continue;
+        uint32_t ni = nib_index(x, y); int now = canvas_nib(pend.canvas, ni);
+        if (now && now != pend.before[yy * 16 + xx]) { tag[pend.canvas][ni] = pend.id << 4 | (uint32_t)now; inst[pend.id % NINST].npix++; }
+    }
+}
+
+void rt_glyph_done(Cpu *c) { (void)c; if (rt_hd_text) flush_pending(); }          /* the glyph routine finished: what it changed in its cell is exactly the letter */
+void rt_glyph_hook(Cpu *c) {
+    static int log = -1, n, from; if (log < 0) { log = getenv("DBZ_GLYPHLOG") != NULL; from = log ? atoi(getenv("DBZ_GLYPHLOG")) : 0; }
+    uint32_t d = c->r[1], arg = a9_rd32(c->r[13]);
+    if (log && gx_frames >= from && n++ < 60) fprintf(stderr, "[glyph] x %u y %u char %u canvas %08X w %d h %d\n", c->r[2], c->r[3], arg, a9_rd32(d), (int16_t)a9_rd16(d + 0x14), (int16_t)a9_rd16(d + 0x16));
+    if (!rt_hd_text) return;
+    flush_pending();
+    uint32_t base = a9_rd32(d); int w = (int16_t)a9_rd16(d + 0x14), h = (int16_t)a9_rd16(d + 0x16);
+    if (!((arg >= 33 && arg <= 126) || (arg >= 0xA1 && arg <= 0xFF))) return;                 /* icons (button pictures) and spaces are not letters: they stay as the game drew them */
+    if (a9_rd32(d + 4) != 768 || a9_rd32(d + 8) != 4 || (base >> 24) != 2 || w < 1 || h < 1 || w > 16 || h > 16) return;       /* not a text canvas */
+    int ci = canvas_index(base); if (ci < 0) return;
+    pend.active = 1; pend.canvas = ci; pend.x0 = (int)c->r[2]; pend.y0 = (int)c->r[3]; pend.w = w; pend.h = h; pend.id = next_id++;
+    Inst *in = &inst[pend.id % NINST]; in->id = pend.id; in->ch = (uint16_t)arg; in->x = (int16_t)pend.x0; in->y = (int16_t)pend.y0; in->w = (uint8_t)w; in->h = (uint8_t)h; in->canvas = (uint8_t)ci; in->npix = 0;
+    for (int yy = 0; yy < h; yy++) for (int xx = 0; xx < w; xx++) { int x = pend.x0 + xx, y = pend.y0 + yy; pend.before[yy * 16 + xx] = (x >= 0 && y >= 0 && x < 256 && y < 192) ? (uint8_t)canvas_nib(ci, nib_index(x, y)) : 0; }
+}
+
+/* the canvas is copied to VRAM by DMA: remember which RAM range goes where, so the 2D renderer can find the canvas behind a layer */
+void rt_text_note_dma(uint32_t src, uint32_t dst, uint32_t len) {
+    if (!rt_hd_text || (dst >> 24) != 6 || (src >> 24) != 2 || len < 0x1000) return;
+    for (int i = 0; i < ndma; i++) if (dma[i].dst == dst) { dma[i].src = src; dma[i].len = len; return; }
+    if (ndma < 24) { dma[ndma].src = src; dma[ndma].dst = dst; dma[ndma].len = len; ndma++; }
+}
+/* VRAM bus address -> canvas (index) and the nibble index of the pixel; -1 if that VRAM is not a text canvas */
+int rt_text_vram_pixel(uint32_t vram_addr, int nib, uint32_t *ni) {
+    for (int i = 0; i < ndma; i++) if (vram_addr >= dma[i].dst && vram_addr < dma[i].dst + dma[i].len) {
+        uint32_t r = dma[i].src + (vram_addr - dma[i].dst);
+        for (int c = 0; c < ncanvas; c++) if (r >= cbase[c] && r < cbase[c] + CANVAS_BYTES) { *ni = (r - cbase[c]) * 2 + (uint32_t)nib; return c; }
+    }
+    return -1;
+}
+/* is the pixel (canvas c, nibble ni) a letter the HD text redraws, and does the displayed value still match what the glyph routine drew */
+static uint8_t live[NINST];                     /* per frame: the letter still has most of its pixels in the canvas */
+int rt_text_tagged(int c, uint32_t ni, int shown) { uint32_t t = tag[c][ni]; return t && (int)(t & 15) == shown && live[(t >> 4) % NINST] && inst[(t >> 4) % NINST].id == (t >> 4); }
+void rt_text_begin_frame(void) {
+    if (!rt_hd_text) return;
+    flush_pending();
+    static uint16_t valid[NINST]; memset(valid, 0, sizeof valid);
+    for (int c = 0; c < ncanvas; c++) for (uint32_t ni = 0; ni < CANVAS_NIB; ni++) { uint32_t t = tag[c][ni]; if (t && canvas_nib(c, ni) == (int)(t & 15) && inst[(t >> 4) % NINST].id == (t >> 4)) valid[(t >> 4) % NINST]++; }
+    for (int i = 0; i < NINST; i++) live[i] = inst[i].npix && valid[i] * 10 >= inst[i].npix * 7;
+}
+
+/* ---- fonts ---- */
+static stbtt_fontinfo font; static unsigned char *font_data; static int font_state;           /* 0 = not tried, 1 = ok, -1 = none */
+static unsigned char wtab0[4096], wtab1[2816]; static int wtab_ok;
+static const char *font_paths[] = { "C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+                                    "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf", NULL };
+void rt_text_set_datadir(const char *dir) {
+    char p[800]; FILE *f; wtab_ok = 0;
+    snprintf(p, sizeof p, "%s/data/latin0.fnt", dir); if ((f = fopen(p, "rb"))) { size_t n = fread(wtab0, 1, sizeof wtab0, f); fclose(f); wtab_ok = n == sizeof wtab0; }
+    snprintf(p, sizeof p, "%s/data/latin1.fnt", dir); if ((f = fopen(p, "rb"))) { size_t n = fread(wtab1, 1, sizeof wtab1, f); fclose(f); wtab_ok &= n == sizeof wtab1; }
+}
+static int load_font(void) {
+    if (font_state) return font_state > 0;
+    font_state = -1;
+    const char *env = getenv("DBZ_FONT");
+    for (int i = -1; i < 8; i++) {
+        const char *p = i < 0 ? env : font_paths[i]; if (!p) { if (i >= 0) break; continue; }
+        FILE *f = fopen(p, "rb"); if (!f) continue;
+        fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+        if (sz < 1000 || sz > 40 * 1024 * 1024) { fclose(f); continue; }
+        font_data = malloc((size_t)sz); if (!font_data || fread(font_data, 1, (size_t)sz, f) != (size_t)sz) { fclose(f); free(font_data); font_data = NULL; continue; }
+        fclose(f);
+        if (stbtt_InitFont(&font, font_data, stbtt_GetFontOffsetForIndex(font_data, 0))) { font_state = 1; return 1; }       /* only trusted system fonts are loaded (stb_truetype does no range checks) */
+        free(font_data); font_data = NULL;
+    }
+    return 0;
+}
+
+/* draws every live letter of the canvas behind layer BG1 of one screen into the hi-res picture hr (S times the DS size).
+   with_text / without_text: the DS-size pictures with and without the tagged pixels (the letter colour is taken from where they differ). scroll: the layer's offset. */
+void rt_text_draw(int c, uint32_t *hr, int S, const uint32_t *with_text, const uint32_t *without_text, int hofs, int vofs) {
+    if (c < 0 || c >= ncanvas || !load_font()) return;
+    int W = 256 * S, H = 192 * S;
+    for (uint32_t id = 1; id < next_id; id++) {              /* oldest first; ids are consecutive, the table keeps the last NINST */
+        if (next_id - id > NINST) continue;
+        Inst *in = &inst[id % NINST]; if (in->id != id || in->canvas != c || !live[id % NINST]) continue;
+        int sx0 = in->x - hofs, sy0 = in->y - vofs;
+        /* colour: the pixel of the glyph's cell that differs most from the picture without the letters */
+        int best = -1, bd = 0; uint32_t col = 0xFFFFFF;
+        for (int yy = 0; yy < in->h; yy++) for (int xx = 0; xx < in->w; xx++) {
+            int x = (sx0 + xx) & 255, y = (sy0 + yy) & 255; if (y >= 192) continue; uint32_t a = with_text[y * 256 + x], b = without_text[y * 256 + x];
+            int d = abs((int)((a >> 16) & 255) - (int)((b >> 16) & 255)) + abs((int)((a >> 8) & 255) - (int)((b >> 8) & 255)) + abs((int)(a & 255) - (int)(b & 255));
+            if (d > bd) { bd = d; best = y * 256 + x; col = a & 0xFFFFFF; }
+        }
+        if (best < 0) continue;
+        /* the game's advance for this letter, to keep its spacing */
+        int adv = 0; if (wtab_ok && in->ch < 256) adv = in->h >= 12 ? wtab0[in->ch] : in->h == 10 ? wtab1[in->ch] : 0;
+        int cp = in->ch; if (cp == 32 || cp < 32) continue;
+        float sc = stbtt_ScaleForMappingEmToPixels(&font, in->h * S * 1.0f);
+        int asc, desc, gap; stbtt_GetFontVMetrics(&font, &asc, &desc, &gap);
+        int ttf_adv, lsb; stbtt_GetCodepointHMetrics(&font, cp, &ttf_adv, &lsb);
+        float scx = sc; if (adv > 0) { float want = adv * S, have = ttf_adv * sc; float f = have > 0 ? want / have : 1.0f; if (f < 0.75f) f = 0.75f; if (f > 1.15f) f = 1.15f; scx = sc * f; }
+        int bx0, by0, bx1, by1; stbtt_GetCodepointBitmapBox(&font, cp, scx, sc, &bx0, &by0, &bx1, &by1);
+        int bw = bx1 - bx0, bh = by1 - by0; if (bw <= 0 || bh <= 0 || bw > 256 || bh > 256) continue;
+        unsigned char *bm = malloc((size_t)bw * bh); if (!bm) continue;
+        stbtt_MakeCodepointBitmap(&font, bm, bw, bh, bw, scx, sc, cp);
+        int base_y = sy0 * S + (int)(in->h * S * 0.78f);        /* baseline inside the cell */
+        int ox = sx0 * S + (int)(((adv > 0 ? adv * S : (int)(ttf_adv * scx)) - (int)(ttf_adv * scx)) / 2) + bx0 - (int)(lsb * scx) + (int)(lsb * scx);
+        uint32_t cr = (col >> 16) & 255, cg = (col >> 8) & 255, cb = col & 255;
+        for (int yy = 0; yy < bh; yy++) for (int xx = 0; xx < bw; xx++) {
+            int a = bm[yy * bw + xx]; if (!a) continue;
+            int X = ox + xx, Y = base_y + by0 + yy; if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+            uint32_t o = hr[Y * W + X];
+            uint32_t r = (((o >> 16) & 255) * (255 - a) + cr * a) / 255, g = (((o >> 8) & 255) * (255 - a) + cg * a) / 255, b = ((o & 255) * (255 - a) + cb * a) / 255;
+            hr[Y * W + X] = r << 16 | g << 8 | b;
+        }
+        free(bm);
+    }
+}

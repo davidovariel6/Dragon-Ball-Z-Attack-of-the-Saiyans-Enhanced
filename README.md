@@ -77,7 +77,7 @@ Work in progress. The full list, what is verified and what is next is in the **[
 | Widescreen layout | Working |
 | Linux / Steam Deck (`Install.sh`) | Builds and runs (tested under WSL) |
 | Hi-res 3D (Enhanced mode) | Working |
-| HD text | Planned |
+| HD text (dialogue and labels) | Working; battle messages planned |
 
 ## How it works
 
@@ -128,6 +128,7 @@ Needs Rust (MSVC), the Visual Studio C++ build tools, LLVM (clang) and the SDL3 
 - **Code and documentation** are [MIT licensed](LICENSE).
 - **No game material is distributed.** The repository and every release contain only source code and documentation: no ROM, no game asset, no extracted file, no icon or picture of the game, no compiled game program. The recompiled game (`dbz.exe`) contains the game's own code, so it is built on *your* PC from *your* cartridge dump by the installer and stays there. Please do not upload a built game or a ROM anywhere.
 - *Dragon Ball Z: Attack of the Saiyans* and its characters belong to their owners (Bandai Namco, Toei Animation, Shueisha, Bird Studio, Akira Toriyama); Nintendo DS is a trademark of Nintendo. This is an unofficial fan project, not affiliated with or endorsed by any of them, and it needs a copy of the game that you own.
+- **Included third-party code:** [`stb_truetype.h`](https://github.com/nothings/stb) (public domain / MIT) in `src/third_party`. HD text uses a TrueType font that is already on your PC; no font is shipped.
 - **Third-party software** is downloaded by the installer from its official place and is not part of this repository: SDL3 ([zlib license](https://github.com/libsdl-org/SDL/blob/main/LICENSE.txt)), the Visual Studio C++ build tools, Rust and LLVM (installed with `winget`). The cheat list format is that of `usrcheat.dat` (R4 / Action Replay databases); such a database is not included, you provide your own.
 - The tools only read data that is not copy protected (they do not decrypt or circumvent anything).
 - This is not legal advice. Copyright law differs between countries; check what applies to you before you use the project.

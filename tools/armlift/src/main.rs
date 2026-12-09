@@ -141,6 +141,14 @@ fn main() {
     // the two places of the battle result that add the experience / AP gain: `ldr/ldrh ...` followed by `add rX, rX, r0` (same code in both builds, other addresses)
     let find = |a: u32, b: u32| -> u32 { (0..d.len().saturating_sub(7)).step_by(4).find(|&o| word_at(&d, o) == a && word_at(&d, o + 4) == b).map(|o| 0x0200_0000 + o as u32 + 4).unwrap_or(0) };
     let hooks: [u32; 2] = if name == "arm9" { [find(0xE191_10B7, 0xE083_3000), find(0xE591_20C4, 0xE082_2000)] } else { [0, 0] };
+    // the game's glyph routine (draws one letter into a tile canvas): found by its first instruction words, the same in both builds; HD text hooks its entry
+    let glyph_entry: u32 = if name == "arm9" {
+        let pat = [0xE92D_4FF8u32, 0xE24D_D010, 0xE591_4008, 0xE1A0_61C2, 0xE004_0493, 0xE591_5004, 0xE591_3010, 0xE025_4596];
+        (0..d.len().saturating_sub(31)).step_by(4).find(|&o| pat.iter().enumerate().all(|(k, &w)| word_at(&d, o + 4 * k) == w)).map(|o| 0x0200_0000 + o as u32).unwrap_or(0)
+    } else { 0 };
+    // its one unconditional `pop {r3-fp, pc}` is the end of a glyph: HD text finishes the glyph there
+    let glyph_exit: u32 = if glyph_entry != 0 { (0..0xC0u32).map(|k| glyph_entry + 4 * k).find(|&a| word(&d, a) == 0xE8BD_8FF8).unwrap_or(0) } else { 0 };
+    if name == "arm9" { eprintln!("glyph routine at {glyph_entry:08X}, end {glyph_exit:08X}"); }
     let mut decls = String::from("#pragma once\n#include \"arm_rt.h\"\n");
     let mut tabs: Vec<String> = regs.iter().enumerate().map(|(i, _)| format!("static const ArmBlock {name}_tab{i}[] = {{\n")).collect();
     for (fi, chunk) in blocks.chunks(BLOCKS_PER_FILE).enumerate() {
@@ -158,6 +166,8 @@ fn main() {
                 // Cheat hooks: the experience / AP gain `add rX, rX, r0` of the battle result can be shifted left by the cheat multiplier (cheat_shift[]);
                 // the Action Replay codes patch this instruction in memory, which cannot work in recompiled code. ARM9 only, EU ROM addresses.
                 let hook = if name == "arm9" { hooks.iter().position(|&h| h == ad) } else { None };
+                if ad == glyph_entry && ad != 0 { body.push_str("  rt_glyph_hook(c);\n"); }
+                if ad == glyph_exit && ad != 0 { body.push_str("  rt_glyph_done(c);\n"); }
                 match hook {
                     Some(k) if l.code.contains("r = a + b;") => body.push_str(&l.code.replace("r = a + b;", &format!("r = a + (b << cheat_shift[{k}]);"))),
                     _ => body.push_str(&l.code),

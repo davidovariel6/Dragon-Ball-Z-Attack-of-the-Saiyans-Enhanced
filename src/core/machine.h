@@ -78,7 +78,7 @@ void gx_vblank(void);
 int gx_irq_mode(void);
 extern int gx_scale, gx_smooth;           /* Enhanced mode: 3D at gx_scale x the DS resolution (1, 2, 4, 8), filtered textures */
 extern uint32_t *gx_hi;                  /* the hi-res 3D frame when gx_scale > 1 */
-extern uint32_t *rt_hires; extern int rt_hires_w, rt_hires_h, rt_hires_screen;   /* after rt_render_screens: the 3D screen at hi-res (0 = top, 1 = bottom, -1 = none) */
+extern uint32_t *rt_hires_buf[2]; extern int rt_hires_scale, rt_hires_has[2];   /* after rt_render_screens: the screens that have a hi-res picture (3D layer / HD text): size 256 * scale x 192 * scale */
 extern uint32_t gx_frame[256 * 192];       /* last rendered 3D frame, 0xAARRGGBB (A = 0: transparent) */
 extern int gx_frames;
 extern unsigned long long key_reads7, key_reads9;
@@ -88,6 +88,15 @@ extern int prof_on; extern uint32_t prof9[0x100000];
 void arm9_init(void); void arm7_init(void);
 extern CpuCtx arm9_ctx, arm7_ctx;
 uint8_t *rt_ram(void);
+uint32_t a9_rd32(uint32_t a); uint32_t a9_rd16(uint32_t a);
+/* ---- text.c (HD text) ---- */
+extern int rt_hd_text;
+void rt_text_note_dma(uint32_t src, uint32_t dst, uint32_t len);
+int rt_text_vram_pixel(uint32_t vram_addr, int nib, uint32_t *ni);
+int rt_text_tagged(int canvas, uint32_t ni, int shown);
+void rt_text_begin_frame(void);
+void rt_text_set_datadir(const char *dir);
+void rt_text_draw(int canvas, uint32_t *hr, int S, const uint32_t *with_text, const uint32_t *without_text, int hofs, int vofs);   /* ARM9 bus reads (text.c) */
 void rt_dump_state(void);
 void rt_render_screens(uint32_t *top, uint32_t *bottom);
 extern uint16_t host_keys, host_ext;       /* front end input: KEYINPUT bits 0-9 (1 = pressed), EXTKEYIN bits 0-1 = X/Y */

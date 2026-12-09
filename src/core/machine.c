@@ -109,6 +109,7 @@ static void dma_run(int cpu, int ch) {
     uint32_t mask = cpu == 0 ? 0x1FFFFFu : (ch == 3 ? 0xFFFFu : 0x3FFFu);
     uint32_t n = cnt & mask; if (!n) n = mask + 1;
     int w32 = (cnt >> 26) & 1, dinc = (cnt >> 21) & 3, sinc = (cnt >> 23) & 3, step = w32 ? 4 : 2;
+    if (cpu == 0 && dinc == 0 && sinc == 0) rt_text_note_dma(sad, dad, n * (uint32_t)step);       /* HD text: which RAM canvas feeds which VRAM */
     const BusFns *b = bus[cpu];
     for (uint32_t i = 0; i < n; i++) {
         if (w32) b->wr32(dad, b->rd32(sad)); else b->wr16(dad, b->rd16(sad));
