@@ -401,9 +401,7 @@ fn ldm_stm(b: &mut B, addr: u32, w: u32) {
     let newbase = if u { format!("base + {}", 4 * n) } else { format!("base - {}", 4 * n) };
     let mut pc_loaded = false;
     // user-bank transfer (S bit without pc in the list) is not modelled
-    if sbit && !(load && list & 0x8000 != 0) {
-        s += "rt_user_bank_unsupported(c); ";
-    }
+    let user_bank = sbit && !(load && list & 0x8000 != 0);
     if list == 0 {
         s += "/* empty list */ ";
     }
@@ -414,9 +412,10 @@ fn ldm_stm(b: &mut B, addr: u32, w: u32) {
         if list & (1 << r) == 0 { continue; }
         if load {
             if r == 15 { s += "uint32_t pcv = RD32(a); a += 4; "; pc_loaded = true; }
+            else if user_bank { s += &format!("*rt_user_reg(c, {r}) = RD32(a); a += 4; "); }
             else { s += &format!("R[{r}] = RD32(a); a += 4; "); }
         } else {
-            let v = if r == 15 { format!("0x{:08X}u", addr.wrapping_add(8)) } else { format!("R[{r}]") };
+            let v = if r == 15 { format!("0x{:08X}u", addr.wrapping_add(8)) } else if user_bank { format!("(*rt_user_reg(c, {r}))") } else { format!("R[{r}]") };
             s += &format!("WR32(a, {v}); a += 4; ");
         }
     }

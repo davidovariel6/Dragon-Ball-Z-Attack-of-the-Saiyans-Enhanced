@@ -6,8 +6,11 @@
 typedef struct Cpu {
     uint32_t r[16];
     uint8_t n, z, cf, vf, q;      /* condition flags */
-    uint32_t cpsr_ctl;            /* mode/irq bits (flags live in n/z/cf/vf/q) */
-    uint32_t spsr;
+    uint32_t cpsr_ctl;            /* low byte of CPSR: I/F/T bits + mode (flags live in n/z/cf/vf/q) */
+    uint32_t spsr;                /* SPSR of the current mode */
+    uint32_t bank_sp[6], bank_lr[6], bank_spsr[6];   /* usr/sys, fiq, irq, svc, abt, und */
+    uint32_t fiq_r8_12[5], usr_r8_12[5];
+    uint32_t pc_in;               /* entry pc handed to a block (supports jumps into the middle of a block) */
     void *user;
 } Cpu;
 
@@ -103,7 +106,7 @@ void rt_cpsr_set(Cpu *c, uint32_t v, uint32_t mask);
 uint32_t rt_spsr_get(Cpu *c);
 void rt_spsr_set(Cpu *c, uint32_t v, uint32_t mask);
 void rt_cpsr_from_spsr(Cpu *c);
-void rt_user_bank_unsupported(Cpu *c);
+uint32_t *rt_user_reg(Cpu *c, int r);   /* user-mode register view for LDM/STM with the S bit */
 uint32_t rt_mrc(Cpu *c, int cp, int op1, int crn, int crm, int op2);
 void rt_mrc15_flags(Cpu *c, int cp, int op1, int crn, int crm, int op2);
 void rt_mcr(Cpu *c, int cp, int op1, int crn, int crm, int op2, uint32_t v);

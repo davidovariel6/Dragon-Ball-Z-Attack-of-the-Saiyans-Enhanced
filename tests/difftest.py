@@ -64,7 +64,7 @@ src = ['#include "arm_rt.h"', "static uint8_t *mem;",
        "void bus_wr16(uint32_t a,uint32_t v){if(OK(a))*(uint16_t*)M(a)=(uint16_t)v;}",
        "void bus_wr8(uint32_t a,uint32_t v){if(OK(a))*M(a)=(uint8_t)v;}",
        "uint32_t rt_cpsr_get(Cpu*c){return 0;} void rt_cpsr_set(Cpu*c,uint32_t v,uint32_t m){} uint32_t rt_spsr_get(Cpu*c){return 0;}",
-       "void rt_spsr_set(Cpu*c,uint32_t v,uint32_t m){} void rt_cpsr_from_spsr(Cpu*c){} void rt_user_bank_unsupported(Cpu*c){}",
+       "void rt_spsr_set(Cpu*c,uint32_t v,uint32_t m){} void rt_cpsr_from_spsr(Cpu*c){} uint32_t *rt_user_reg(Cpu*c,int r){return &c->r[r];}",
        "uint32_t rt_mrc(Cpu*c,int a,int b,int d,int e,int f){return 0;} void rt_mrc15_flags(Cpu*c,int a,int b,int d,int e,int f){}",
        "void rt_mcr(Cpu*c,int a,int b,int d,int e,int f,uint32_t v){} void rt_swi(Cpu*c,uint32_t n){} void rt_undefined(Cpu*c,uint32_t a,uint32_t w){c->user=(void*)1;}"]
 for i, w in enumerate(words):
