@@ -6,6 +6,7 @@
 #include <shellapi.h>
 #include <commdlg.h>
 #include <stdio.h>
+#include <winhttp.h>
 
 #define WM_UAHDRAWMENU 0x0091
 #define WM_UAHDRAWMENUITEM 0x0092
@@ -125,6 +126,19 @@ int menu_pick_file(SDL_Window *win, int save, const char *title, const char *def
     o.Flags = OFN_NOCHANGEDIR | OFN_EXPLORER | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST);
     if (!(save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o))) return 0;
     WideCharToMultiByte(CP_UTF8, 0, file, -1, out, (int)n, NULL, NULL); return 1;
+}
+int menu_http_get(const char *host, const char *path, char *out, size_t n) {
+    wchar_t h[200], p[400]; int ok = 0; out[0] = 0; widen(host, h, 200); widen(path, p, 400);
+    HINTERNET s = WinHttpOpen(L"dbz-enhanced", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0); if (!s) return 0;
+    WinHttpSetTimeouts(s, 4000, 4000, 4000, 6000);
+    HINTERNET c = WinHttpConnect(s, h, INTERNET_DEFAULT_HTTPS_PORT, 0), r = c ? WinHttpOpenRequest(c, L"GET", p, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : NULL;
+    if (r && WinHttpSendRequest(r, L"Accept: application/vnd.github+json\r\n", (DWORD)-1, NULL, 0, 0, 0) && WinHttpReceiveResponse(r, NULL)) {
+        DWORD code = 0, sz = sizeof code; WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &code, &sz, WINHTTP_NO_HEADER_INDEX);
+        size_t used = 0; DWORD got;
+        while (used + 1 < n && WinHttpReadData(r, out + used, (DWORD)(n - 1 - used), &got) && got) used += got;
+        out[used] = 0; ok = code == 200;
+    }
+    if (r) WinHttpCloseHandle(r); if (c) WinHttpCloseHandle(c); WinHttpCloseHandle(s); return ok;
 }
 void menu_message(SDL_Window *win, const char *title, const char *text) { wchar_t a[200], b[800]; (void)win; MessageBoxW(g_hwnd, widen(text, b, 800), widen(title, a, 200), MB_OK | MB_ICONINFORMATION); }
 int menu_confirm(SDL_Window *win, const char *title, const char *text) {

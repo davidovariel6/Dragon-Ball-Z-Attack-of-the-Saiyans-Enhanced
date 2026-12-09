@@ -12,6 +12,8 @@
 #include <time.h>
 
 #define APP_TITLE "Dragon Ball Z - Attack of the Saiyans Enhanced"
+#define APP_VERSION "0.1.0"
+#define REPO_SLUG "mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced"
 #define REPO_URL "https://github.com/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced"
 
 static SDL_AudioStream *astream;
@@ -65,6 +67,7 @@ static void sync_menu(void) {
     menu_check(MI_STACKED, g_set.layout == LAYOUT_STACKED); menu_check(MI_SIDE, g_set.layout == LAYOUT_SIDE);
     menu_check(MI_SWAP, g_set.swap_screens); menu_check(MI_INTEGER, g_set.integer_scaling); menu_check(MI_FULL, g_set.fullscreen);
     for (int i = 0; i < 6; i++) menu_check(MI_SIZE1 + i, g_set.window_scale == sizes[i]);
+    for (int i = 0; i < 5; i++) menu_check(MI_SLOT1 + i, g_set.save_slot == i + 1);
     menu_check(MI_FPS, g_set.show_fps); menu_check(MI_PAUSE_BG, g_set.pause_unfocused);
 }
 
@@ -74,18 +77,20 @@ static void set_fullscreen(int on) {
     else { SDL_SetWindowFullscreen(win, false); menu_show(1); apply_layout(1); }
 }
 
-static void screenshot(void) {
+static void screenshot_to(const char *path) {
     int w, h; layout_size(&w, &h);
     uint32_t *buf = calloc((size_t)w * h, 4); SDL_FRect t, b; screen_rects(&t, &b);
     for (int s = 0; s < 2; s++) { SDL_FRect r = s ? b : t; for (int y = 0; y < 192; y++) memcpy(buf + ((int)r.y + y) * w + (int)r.x, fb[s] + y * 256, 256 * 4); }
-    char dir[700], path[800]; snprintf(dir, sizeof dir, "%sscreenshots", base); SDL_CreateDirectory(dir);
-    time_t now = time(NULL); struct tm *tm = localtime(&now); char ts[40]; strftime(ts, sizeof ts, "%Y%m%d-%H%M%S", tm);
-    snprintf(path, sizeof path, "%s/dbz-%s.png", dir, ts);
     SDL_Surface *s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_XRGB8888, buf, w * 4);
     if (s) { SDL_SavePNG(s, path); SDL_DestroySurface(s); }
     free(buf);
 }
 
+static void screenshot(void) {
+    char dir[700], path[800]; snprintf(dir, sizeof dir, "%sscreenshots", base); SDL_CreateDirectory(dir);
+    time_t now = time(NULL); struct tm *tm = localtime(&now); char ts[40]; strftime(ts, sizeof ts, "%Y%m%d-%H%M%S", tm);
+    snprintf(path, sizeof path, "%s/dbz-%s.png", dir, ts); screenshot_to(path);
+}
 static void audio_apply(void) { if (astream) SDL_SetAudioStreamGain(astream, g_set.mute ? 0.0f : g_set.volume / 100.0f); }
 static void audio_pump(int idle) {
     static int16_t buf[4096 * 2];
@@ -94,6 +99,34 @@ static void audio_pump(int idle) {
     if (SDL_GetAudioStreamQueued(astream) < 32768 * 4 / 4) SDL_PutAudioStreamData(astream, buf, n * 4);   /* keep at most ~250 ms queued */
 }
 
+static void bug_report(void) {
+    char dir[700], p[800]; snprintf(dir, sizeof dir, "%sbugreports", base); SDL_CreateDirectory(dir);
+    time_t now = time(NULL); char ts[40]; strftime(ts, sizeof ts, "%Y%m%d-%H%M%S", localtime(&now));
+    snprintf(p, sizeof p, "%s/%s", dir, ts); SDL_CreateDirectory(p);
+    char f[860]; snprintf(f, sizeof f, "%s/screenshot.png", p); screenshot_to(f);
+    snprintf(f, sizeof f, "%s/info.txt", p); FILE *o = fopen(f, "w");
+    if (o) {
+        fprintf(o, "%s %s\nGame code %.4s, save slot %d, ARM9 pc %08X, frame counter %u\n\n[settings]\nlayout=%d scale=%d integer=%d smooth=%d fullscreen=%d swap=%d volume=%d mute=%d\n",
+                APP_TITLE, APP_VERSION, ram + 0x3FFE00 + 0xC, g_set.save_slot, (unsigned)arm9_ctx.pc, (unsigned)gx_frames, g_set.layout, g_set.window_scale, g_set.integer_scaling, g_set.smooth, g_set.fullscreen, g_set.swap_screens, g_set.volume, g_set.mute);
+        fprintf(o, "\n[cheats on]\n"); for (int i = 0; i < g_ncheats; i++) if (g_cheats[i].on) fprintf(o, "%s\n", g_cheats[i].name);
+        fclose(o);
+    }
+    rt_eeprom_flush(); snprintf(f, sizeof f, "%s/save-copy.sav", p); { FILE *a = fopen(savepath, "rb"), *b = a ? fopen(f, "wb") : NULL; if (b) { char buf[4096]; size_t n; while ((n = fread(buf, 1, sizeof buf, a)) > 0) fwrite(buf, 1, n, b); } if (b) fclose(b); if (a) fclose(a); }
+    menu_open_path(p);
+    menu_message(win, "Report a bug", "A folder with a screenshot, your settings and a copy of the current save was made and opened.\n\nOpen a new issue on GitHub (Help > Project on GitHub), describe what happened and drag the files from that folder into it.");
+}
+static int ver_part(const char **s) { while (**s && (**s < '0' || **s > '9')) (*s)++; int v = atoi(*s); while (**s >= '0' && **s <= '9') (*s)++; return v; }
+static void check_update(void) {
+    static char body[16384]; char path[200]; snprintf(path, sizeof path, "/repos/%s/releases/latest", REPO_SLUG);
+    if (!menu_http_get("api.github.com", path, body, sizeof body)) { menu_message(win, "Check for updates", "No published release was found (or there is no internet connection).\nYou have version " APP_VERSION "."); return; }
+    char *t = strstr(body, "\"tag_name\""); if (!t || !(t = strchr(t + 10, '"'))) { menu_message(win, "Check for updates", "The answer of GitHub could not be read."); return; }
+    char tag[40] = { 0 }; t++; for (int i = 0; i < 39 && t[i] && t[i] != '"'; i++) tag[i] = t[i];
+    const char *a = tag, *b = APP_VERSION; int newer = 0;
+    for (int k = 0; k < 3 && !newer; k++) { int x = ver_part(&a), y = ver_part(&b); if (x != y) { newer = x > y ? 1 : -1; } }
+    char m[300];
+    if (newer > 0) { snprintf(m, sizeof m, "Version %s is available (you have " APP_VERSION ").\nOpen the download page?", tag); if (menu_confirm(win, "Check for updates", m)) menu_open_path(REPO_URL "/releases/latest"); }
+    else { snprintf(m, sizeof m, "You have the newest version (" APP_VERSION ", latest release %s).", tag); menu_message(win, "Check for updates", m); }
+}
 static void handle(int id);
 static void ch_refilter(void) {
     ch_nvis = 0;
@@ -170,6 +203,8 @@ static void handle(int id) {
             if (e) menu_message(win, "Import save file", e); else { menu_relaunch(); running = 0; }
         }
         break; }
+    case MI_BUG: bug_report(); break;
+    case MI_UPDATE: check_update(); break;
     case MI_EXIT: running = 0; break;
     case MI_OPEN_GAME: menu_open_path(base); break;
     case MI_OPEN_SETTINGS: { char p[700]; snprintf(p, sizeof p, "%ssettings.ini", base); settings_save(); menu_open_path(p); break; }
@@ -187,6 +222,12 @@ static void handle(int id) {
     case MI_FPS: g_set.show_fps = !g_set.show_fps; break;
     case MI_PAUSE_BG: g_set.pause_unfocused = !g_set.pause_unfocused; break;
     default:
+        if (id >= MI_SLOT1 && id <= MI_SLOT5) {
+            int n = id - MI_SLOT1 + 1; if (n == g_set.save_slot) break;
+            char m[200]; snprintf(m, sizeof m, "Switch to save slot %d?\nThe game restarts: anything not saved at a save point in the game is lost.", n);
+            if (menu_confirm(win, "Save slot", m)) { rt_eeprom_flush(); g_set.save_slot = n; settings_save(); menu_relaunch(); running = 0; }
+            break;
+        }
         if (id >= MI_VOL0 && id < MI_VOL0 + 5) { static const int v[5] = { 100, 75, 50, 25, 0 }; g_set.volume = v[id - MI_VOL0]; g_set.mute = 0; }
         else if (id >= MI_SIZE1 && id < MI_SIZE1 + 6) { g_set.window_scale = sizes[id - MI_SIZE1]; apply_layout(1); }
         break;
@@ -279,7 +320,7 @@ int main(int argc, char **argv) {
         }
     }
     snprintf(savepath, sizeof savepath, "%s", argc > 3 ? argv[3] : "");
-    if (!savepath[0]) snprintf(savepath, sizeof savepath, "%sdbz.sav", base);
+    if (!savepath[0]) { if (g_set.save_slot <= 1) snprintf(savepath, sizeof savepath, "%sdbz.sav", base); else snprintf(savepath, sizeof savepath, "%sdbz-slot%d.sav", base, g_set.save_slot); }
     if (!rompath[0] || !exists(rompath)) fail("No ROM found.\nPut your Dragon Ball Z - Attack of the Saiyans (EU or USA) .nds file into the rom folder, or run the installer.");
 
     load(datadir, "arm9.bin", ram, 0x400000);
@@ -342,6 +383,7 @@ int main(int argc, char **argv) {
                 case SDL_SCANCODE_F2: handle(g_set.layout == LAYOUT_STACKED ? MI_SIDE : MI_STACKED); break;
                 case SDL_SCANCODE_F3: { int i = 0; while (i < 5 && sizes[i] != g_set.window_scale) i++; handle(MI_SIZE1 + (i + 1) % 6); break; }
                 case SDL_SCANCODE_F4: handle(MI_CHEATS); break;
+                case SDL_SCANCODE_F10: handle(MI_BUG); break;
                 case SDL_SCANCODE_F9: handle(MI_SWAP); break;
                 case SDL_SCANCODE_F11: handle(MI_FULL); break;
                 case SDL_SCANCODE_F12: handle(MI_SHOT); break;

@@ -40,6 +40,6 @@ if exist %EXTRACTED%\icon.ico (
   > %BUILD%\app.rc echo 1 ICON "%CDF%/%EXTRACTED:\=/%/icon.ico"
   pushd %BUILD% && llvm-rc /FO app.res app.rc && popd && set RES=%BUILD%\app.res
 )
-clang -Xlinker /SUBSYSTEM:WINDOWS -Xlinker /ENTRY:mainCRTStartup %BUILD%\obj9\*.o %BUILD%\obj7\*.o %BUILD%\objc\cpu.o %BUILD%\objc\machine.o %BUILD%\objc\render.o %BUILD%\objc\gx.o %BUILD%\objc\audio.o %BUILD%\objf\*.o %RES% -L "%SDL3_DIR%\lib\x64" -lSDL3 -luser32 -lgdi32 -ldwmapi -lshell32 -lcomdlg32 -o %BUILD%\dbz.exe || exit /b 1
+clang -Xlinker /SUBSYSTEM:WINDOWS -Xlinker /ENTRY:mainCRTStartup %BUILD%\obj9\*.o %BUILD%\obj7\*.o %BUILD%\objc\cpu.o %BUILD%\objc\machine.o %BUILD%\objc\render.o %BUILD%\objc\gx.o %BUILD%\objc\audio.o %BUILD%\objf\*.o %RES% -L "%SDL3_DIR%\lib\x64" -lSDL3 -luser32 -lgdi32 -ldwmapi -lshell32 -lcomdlg32 -lwinhttp -o %BUILD%\dbz.exe || exit /b 1
 copy /y "%SDL3_DIR%\lib\x64\SDL3.dll" %BUILD%\ >nul
 echo built %BUILD%\dbz.exe

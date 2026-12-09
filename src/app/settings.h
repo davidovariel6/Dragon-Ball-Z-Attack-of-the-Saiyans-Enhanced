@@ -14,6 +14,7 @@ typedef struct {
     int volume;                 /* 0..100 (no audio yet) */
     int mute;
     int show_fps;
+    int save_slot;              /* 1..5: which save file (dbz.sav, dbz-slot2.sav ...) */
     int pause_unfocused;        /* pause while the window is in the background */
     char rom[520];              /* optional: path of the ROM, otherwise the first .nds in ../rom */
 } Settings;

@@ -73,7 +73,8 @@ Work in progress. The full list, what is verified and what is next is in the **[
 | Battles, all later chapters | Not tested yet |
 | 3D extras (toon, fog, edge marking, anti-aliasing) | Missing |
 | USA version, cheats, gamepad | Working |
-| Hi-res, widescreen, save slots | Planned |
+| Save slots, bug report, update check | Working |
+| Hi-res, widescreen | Planned |
 
 ## How it works
 

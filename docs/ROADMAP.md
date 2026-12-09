@@ -4,9 +4,9 @@
 
 **Where DBZ Attack of the Saiyans Enhanced stands and what comes next.**
 
-![Done](https://img.shields.io/badge/done-11-2f855a?style=flat-square)
+![Done](https://img.shields.io/badge/done-12-2f855a?style=flat-square)
 ![In progress](https://img.shields.io/badge/in%20progress-2-b7791f?style=flat-square)
-![Planned](https://img.shields.io/badge/planned-6-4a5568?style=flat-square)
+![Planned](https://img.shields.io/badge/planned-5-4a5568?style=flat-square)
 
 *Last updated: 2026-12-09*
 
@@ -29,7 +29,7 @@
 | 9 | Gamepad + controls editor | ✅ Done |
 | 10 | Enhanced mode (hi-res 3D) | ⬜ Planned |
 | 11 | Widescreen | ⬜ Planned |
-| 12 | Save slots, bug report, update check | ⬜ Planned |
+| 12 | Save slots, bug report, update check | ✅ Done |
 | 13 | Installer polish, Linux / Steam Deck | ⬜ Planned |
 
 ## Done
@@ -47,6 +47,7 @@
   Verified: 52 codes found; every code was run against a RAM snapshot taken at the first save point and changes exactly its own fields (all 8 party slots, none beyond; items; money); a headless run to the save point with money / item / rage cheats on writes a save that differs from the plain one only in the cheated fields and the checksum (`dev/cheat_save_test.py`, `dev/cheat_dump.c`).
 - **Frame rate** is shown in the window title by default again (*View > Show the frame rate*).
 - **USA ROM (BRPE).** Both releases are supported: `armlift` reads the ARM9 layout from the NitroSDK module parameters and knows both builds' code limits, the cheat hooks are found by instruction words, the wizard accepts BRPP and BRPE, the front end picks the ROM matching the built game and refuses the other release with a clear message. One game folder per release (run the installer again for the other). Verified: the USA ROM lifts, links and runs the intro, Gohan's house and its dialogue in the headless harness; `dbz.exe` starts with it (`scripts/build.bat` takes `EXTRACTED` / `BUILD` / `BOOT` for a second build).
+- **Save slots, bug report, update check.** *Game > Save slot* 1 to 5 (own save file each, `dbz.sav` is slot 1; switching asks and restarts), *Help > Report a bug...* (F10: a folder `bugreports/<time>` with a screenshot, settings, active cheats and a copy of the save, opened for you, plus a pointer to the GitHub issues), *Help > Check for updates...* (asks the GitHub releases API, offers the download page when a newer tag exists). Verified: a configured slot makes the game use `dbz-slot3.sav`. Not verified: the menu dialogs, the bug report folder and the update check against a real release (the repository is private, so the check says "no published release").
 
 ## In progress
 
@@ -66,9 +67,6 @@ Render the 3D at 2x to 8x on the GPU (OpenGL / SDL GPU), smooth textures.
 
 ### 11. Widescreen
 Basic and dynamic widescreen layouts, small-screen corner and opacity.
-
-### 12. Save slots, bug report, update check
-Several save slots, a bug report on F10, a check for new releases.
 
 ### 13. Installer polish and other platforms
 Version stamp, ROM hash check, rebuild / update flow, Linux and Steam Deck.

@@ -11,7 +11,7 @@ static char ini_path[600], ctl_path[600];
 static void defaults(void) {
     memset(&g_set, 0, sizeof g_set);
     g_set.layout = LAYOUT_STACKED; g_set.window_scale = 2; g_set.integer_scaling = 0; g_set.smooth = 0;
-    g_set.volume = 100; g_set.pause_unfocused = 0; g_set.show_fps = 1;
+    g_set.volume = 100; g_set.pause_unfocused = 0; g_set.show_fps = 1; g_set.save_slot = 1;
 }
 
 static char *trim(char *s) {
@@ -39,6 +39,7 @@ void settings_load(const char *dir) {
         else if (!strcmp(k, "mute")) g_set.mute = n != 0;
         else if (!strcmp(k, "show_fps")) g_set.show_fps = n != 0;
         else if (!strcmp(k, "pause_unfocused")) g_set.pause_unfocused = n != 0;
+        else if (!strcmp(k, "save_slot")) g_set.save_slot = n < 1 ? 1 : n > 5 ? 5 : n;
         else if (!strcmp(k, "rom")) snprintf(g_set.rom, sizeof g_set.rom, "%s", v);
     }
     fclose(f);
@@ -57,6 +58,7 @@ void settings_save(void) {
     fprintf(f, "# volume 0 to 100, and mute \nvolume = %d\nmute = %d\n", g_set.volume, g_set.mute);
     fprintf(f, "# show the frame rate in the window title: 0 or 1\nshow_fps = %d\n", g_set.show_fps);
     fprintf(f, "# pause while the window is in the background: 0 or 1\npause_unfocused = %d\n", g_set.pause_unfocused);
+    fprintf(f, "# save slot 1 to 5 (Game > Save slot): each has its own save file\nsave_slot = %d\n", g_set.save_slot);
     fprintf(f, "# path of your ROM; empty = the first .nds in the rom folder next to game\nrom = %s\n", g_set.rom);
     fclose(f);
 }
