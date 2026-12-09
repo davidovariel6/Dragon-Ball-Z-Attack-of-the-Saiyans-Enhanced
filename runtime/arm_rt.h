@@ -3,6 +3,21 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/* The same lifted-code ABI serves both CPUs; ARM7 translation units are built with -DCPU7 and get their own bus/system symbols. */
+#ifdef CPU7
+#define bus_rd32 a7_rd32
+#define bus_rd16 a7_rd16
+#define bus_rd8 a7_rd8
+#define bus_wr32 a7_wr32
+#define bus_wr16 a7_wr16
+#define bus_wr8 a7_wr8
+#define rt_swi a7_swi
+#define rt_mrc a7_mrc
+#define rt_mrc15_flags a7_mrc15_flags
+#define rt_mcr a7_mcr
+#define rt_undefined a7_undefined
+#endif
+
 typedef struct Cpu {
     uint32_t r[16];
     uint8_t n, z, cf, vf, q;      /* condition flags */
@@ -15,6 +30,7 @@ typedef struct Cpu {
 } Cpu;
 
 typedef uint32_t (*ArmBlock)(Cpu *);
+typedef struct CodeRegion { uint32_t base, size; const ArmBlock *tab; } CodeRegion;
 
 /* ---- memory bus (implemented by the runtime) ---- */
 uint32_t bus_rd32(uint32_t a);
@@ -113,6 +129,3 @@ void rt_mcr(Cpu *c, int cp, int op1, int crn, int crm, int op2, uint32_t v);
 void rt_swi(Cpu *c, uint32_t num);
 void rt_undefined(Cpu *c, uint32_t addr, uint32_t word);
 
-/* ---- dispatcher ---- */
-/* Runs lifted code from pc until `stop` is returned as next pc. Bit0 of a pc selects Thumb. */
-uint32_t arm9_run(Cpu *c, uint32_t pc, uint32_t stop);

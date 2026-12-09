@@ -94,3 +94,14 @@ The lifted ARM9 boots through crt0, SDK OS/PXI init, FS init (reads FNT/FAT from
 
 ## Decision: lift the ARM7 binary too
 `arm7.bin` (0x27124 bytes, entry/load 0x02380000) is **pure ARM: 32,678 reachable ARM instructions, no Thumb, no SWI, 113 indirect jumps**. Running the game's own ARM7 code gives the real PXI protocols (touch, sound command queue + SDAT sequencer, RTC, FS, power) for free; we then only emulate ARM7 hardware (SPI touch/firmware/power chip, RTC, 16 sound channels + mixer, timers, IPC FIFO between both CPUs). Plan: generalize armlift (input, base, size, entry, function-name prefix), second Cpu instance + bus, interleave time slices.
+
+## Milestone 2026-12-09: the lifted game boots and renders (both CPUs)
+`build_runtime.bat` lifts **ARM9 and ARM7** (`armlift arm9|arm7`), builds `build\boot.exe`; run `set DBZ_ROM=rom\<file>.nds` then `build\boot.exe extracted <frames>`. After ~600 frames the real game shows the Bandai and Monolith Soft logos on both screens (`build/shot_top.ppm`, `shot_bottom.ppm`, rendered by the debug software renderer `runtime/render.c`).
+What it took beyond the earlier ARM9-only boot:
+- Both CPUs run interleaved (50 ARM9 / 25 ARM7 blocks per slice, 16 slices per scanline); real IPC sync/FIFO between them; timers, DMA (immediate/VBlank/card), VBlank/HBlank/VCount IRQs, `WaitByLoop` consumes simulated time (the SDK IPCSYNC handshake depends on it).
+- ARM7 side: memory map (shared WRAM follows WRAMCNT, power-on 3), SPI bus with firmware flash (user settings + CRC), touch controller, power chip, bit-banged RTC, BIOS calls (GetCRC16, Halt, IntrWait...).
+- Game card owned via EXMEMCNT bit 11, normal-mode reads below 0x8000 are redirected to 0x8000+(addr&0x1FF), chip-id command B8.
+- **Backup memory**: the game checks its save at boot ("Memory reset failed..." screen otherwise). It is a 64 KiB EEPROM with 16-bit addressing on the card's AUXSPI bus; implemented in `machine.c` (`DBZ_SAVE=path` persists it).
+- Discovery fixes in armlift: `mov lr, pc` / `ldr lr, =x` / `add lr, pc, #n` return points, code after computed jumps (unrolled libgcc division), jump tables, pointer scan to fixpoint, ARM9 code limited to < 0x02093000, ARM7 regions (crt0, WRAM 0x037F8000 block, main-RAM block 0x027E0000).
+- Debug helpers (env vars): `DBZ_BREAK9/7=<hexpc>`, `DBZ_WATCH=<hexaddr>` (ARM9 read watchpoint), `DBZ_FIND=<string>` (search main RAM), `DBZ_FINDV=<hexbytes>` (search VRAM/palette), `DBZ_LAYERS=<hex mask>`, `DBZ_SHOT=<prefix>`.
+Not yet: 3D geometry engine, window/blend/mosaic effects, ext-palette corner cases, audio output (ARM7 sound registers are stored only), input, a real window/frame pacing.

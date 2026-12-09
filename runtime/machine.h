@@ -1,0 +1,70 @@
+/* Dual-CPU machine model: shared state, scheduler, per-CPU dispatcher. MIT licensed. */
+#pragma once
+#include "arm_rt.h"
+#include <stdio.h>
+
+typedef struct CpuCtx CpuCtx;
+struct CpuCtx {
+    Cpu cpu;
+    uint32_t pc;                          /* next pc (bit0 = Thumb) */
+    const CodeRegion *regions; int nregions;
+    int halted; uint32_t wait_mask;       /* BIOS Halt / IntrWait state */
+    uint32_t irq_vec_addr;                /* address of the game's IRQ handler pointer */
+    uint32_t bios_flag_addr;              /* BIOS "IRQ check flags" word used by IntrWait */
+    int is7;
+    uint8_t *io;                          /* IO register backing store (ME/IE/IF live at 0x208/0x210/0x214) */
+    uint32_t (*rd32)(uint32_t); void (*wr32)(uint32_t, uint32_t);
+    uint32_t (*thumb)(Cpu *, uint32_t);   /* optional interpreter for the few Thumb functions */
+    uint64_t blocks;
+    uint32_t irq_count[32];
+    uint32_t break_pc;                    /* debugging: stop with a register/trace dump when this pc is reached */
+    uint32_t stall;                       /* blocks of simulated time consumed by BIOS delay loops */
+    uint32_t trace[1024]; unsigned trace_i;
+    const char *name;
+};
+
+/* ---- cpu.c ---- */
+void cpu_init(CpuCtx *x, const char *name, int is7, const CodeRegion *regions, int n, uint32_t entry);
+void cpu_run_slice(CpuCtx *x, unsigned nblocks);
+void cpu_fatal(CpuCtx *x, uint32_t pc, const char *why);
+int cpu_irq_line(CpuCtx *x);
+extern CpuCtx *cpu_ctx[2];               /* [0] = ARM9, [1] = ARM7 */
+
+/* ---- machine.c ---- */
+extern uint8_t ram[0x400000];            /* main RAM (shared) */
+extern uint8_t swram[0x8000];            /* shared WRAM */
+extern uint8_t wram7[0x10000];           /* ARM7 WRAM */
+extern uint8_t wramcnt;                  /* WRAMCNT (0x04000247) */
+extern uint64_t machine_clock;           /* advances one "scanline" (40) per slice */
+uint32_t rt_line(void);
+void irq_raise(int cpu, uint32_t bit);
+uint32_t ipc_sync_read(int cpu);
+void ipc_sync_write(int cpu, uint32_t v);
+uint32_t ipc_fifocnt_read(int cpu);
+void ipc_fifocnt_write(int cpu, uint32_t v);
+void ipc_fifo_send(int cpu, uint32_t v);
+uint32_t ipc_fifo_recv(int cpu);
+uint32_t auxspi_read(int cpu, uint32_t off, int size);
+void auxspi_write(int cpu, uint32_t off, uint32_t v, int size);
+void rt_eeprom_init(const char *save_path);
+void rt_eeprom_flush(void);
+void machine_tick(void);                 /* once per scanline: VBlank/HBlank/VCount IRQs, timers */
+void dma_write_hook(int cpu, uint32_t off, int size);   /* call after a DMA register write */
+void dma_card_trigger(int cpu, uint32_t words);
+extern uint16_t exmemcnt;                /* EXMEMCNT: bit 11 gives the game card to the ARM7 */
+uint32_t card_ctrl_read(int cpu);
+void card_ctrl_write(int cpu, uint32_t v);
+uint32_t card_pop_word(int cpu);
+typedef struct BusFns { uint32_t (*rd32)(uint32_t); uint32_t (*rd16)(uint32_t); void (*wr32)(uint32_t, uint32_t); void (*wr16)(uint32_t, uint32_t); } BusFns;
+void machine_set_bus(int cpu, const BusFns *b);
+void timers_tick(int cpu, uint32_t cycles);
+void timers_write(int cpu, uint32_t off, uint32_t v, int size);
+uint32_t timers_read(int cpu, uint32_t off);
+
+/* ---- arm9.c / arm7.c ---- */
+void arm9_init(void); void arm7_init(void);
+extern CpuCtx arm9_ctx, arm7_ctx;
+uint8_t *rt_ram(void);
+void rt_dump_state(void);
+void rt_card_set_rom(FILE *f);
+void rt_load_firmware(const char *path);

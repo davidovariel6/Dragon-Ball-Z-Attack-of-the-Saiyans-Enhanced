@@ -1,0 +1,252 @@
+/* Shared machine state: RAM, IPC sync/FIFO between the CPUs, interrupts, timers, DMA, scanline clock. */
+#include "machine.h"
+#include <stdlib.h>
+#include <string.h>
+
+uint8_t ram[0x400000];
+uint8_t swram[0x8000];
+uint8_t wram7[0x10000];
+uint8_t wramcnt;
+uint64_t machine_clock;
+
+static const BusFns *bus[2];
+void machine_set_bus(int cpu, const BusFns *b) { bus[cpu] = b; }
+
+uint32_t rt_line(void) { return (uint32_t)(machine_clock % 263); }
+
+static uint8_t *io_of(int cpu) { return cpu_ctx[cpu]->io; }
+void irq_raise(int cpu, uint32_t bit) {
+    uint8_t *io = io_of(cpu); uint32_t f; memcpy(&f, io + 0x214, 4); f |= bit; memcpy(io + 0x214, &f, 4);
+}
+
+/* ---- IPC sync ---- */
+static uint8_t sync_out[2], sync_irq_en[2];
+uint32_t ipc_sync_read(int cpu) { return (sync_out[1 - cpu] & 0xFu) | ((uint32_t)sync_out[cpu] << 8) | ((uint32_t)sync_irq_en[cpu] << 14); }
+void ipc_sync_write(int cpu, uint32_t v) {
+    sync_out[cpu] = (v >> 8) & 0xF; sync_irq_en[cpu] = (v >> 14) & 1;
+    if ((v & 0x2000) && sync_irq_en[1 - cpu]) irq_raise(1 - cpu, 1u << 16);
+}
+
+/* ---- IPC FIFO: q[i] is written by CPU i and read by the other CPU ---- */
+static uint32_t q[2][16]; static int qn[2]; static uint32_t last_read[2];
+static uint8_t cnt_send_irq[2], cnt_recv_irq[2], cnt_enable[2], cnt_err[2];
+uint32_t ipc_fifocnt_read(int cpu) {
+    int o = 1 - cpu;
+    return (qn[cpu] == 0 ? 1u : 0) | (qn[cpu] == 16 ? 2u : 0) | ((uint32_t)cnt_send_irq[cpu] << 2) |
+           (qn[o] == 0 ? 0x100u : 0) | (qn[o] == 16 ? 0x200u : 0) | ((uint32_t)cnt_recv_irq[cpu] << 10) | ((uint32_t)cnt_err[cpu] << 14) | ((uint32_t)cnt_enable[cpu] << 15);
+}
+void ipc_fifocnt_write(int cpu, uint32_t v) {
+    int o = 1 - cpu;
+    uint8_t s_irq = (v >> 2) & 1, r_irq = (v >> 10) & 1;
+    if (s_irq && !cnt_send_irq[cpu] && qn[cpu] == 0) irq_raise(cpu, 1u << 17);
+    if (r_irq && !cnt_recv_irq[cpu] && qn[o] > 0) irq_raise(cpu, 1u << 18);
+    cnt_send_irq[cpu] = s_irq; cnt_recv_irq[cpu] = r_irq; cnt_enable[cpu] = (v >> 15) & 1;
+    if (v & 0x4000) cnt_err[cpu] = 0;
+    if (v & 8) qn[cpu] = 0;                                      /* clear own send FIFO */
+}
+static int ipc_log = 0;
+uint32_t ipc_tag_count[2][32];
+void ipc_fifo_send(int cpu, uint32_t v) {
+    int o = 1 - cpu;
+    ipc_tag_count[cpu][v & 31]++;
+    if (ipc_log-- > 0) fprintf(stderr, "[ipc] line %llu ARM%d -> ARM%d %08X (tag %u err %u data %06X)\n", (unsigned long long)machine_clock, cpu ? 7 : 9, cpu ? 9 : 7, v, v & 31, (v >> 5) & 1, v >> 6);
+    if (!cnt_enable[cpu]) return;
+    if (qn[cpu] >= 16) { cnt_err[cpu] = 1; return; }
+    q[cpu][qn[cpu]++] = v;
+    if (qn[cpu] == 1 && cnt_recv_irq[o]) irq_raise(o, 1u << 18);
+}
+uint32_t ipc_fifo_recv(int cpu) {
+    int o = 1 - cpu;
+    if (!cnt_enable[cpu]) return last_read[cpu];
+    if (qn[o] == 0) { cnt_err[cpu] = 1; return last_read[cpu]; }
+    uint32_t v = q[o][0]; memmove(q[o], q[o] + 1, (size_t)(qn[o] - 1) * 4); qn[o]--;
+    last_read[cpu] = v;
+    if (qn[o] == 0 && cnt_send_irq[o]) irq_raise(o, 1u << 17);
+    return v;
+}
+
+/* ---- timers ---- */
+static uint16_t t_reload[2][4], t_cnt[2][4], t_ctrl[2][4]; static uint32_t t_acc[2][4];
+static const uint32_t t_div[4] = { 1, 64, 256, 1024 };
+uint32_t timers_read(int cpu, uint32_t off) {
+    int t = (off - 0x100) / 4;
+    return (off & 2) ? t_ctrl[cpu][t] : t_cnt[cpu][t];
+}
+void timers_write(int cpu, uint32_t off, uint32_t v, int size) {
+    int t = (off - 0x100) / 4;
+    if (size == 4) { timers_write(cpu, off, v & 0xFFFF, 2); timers_write(cpu, off + 2, v >> 16, 2); return; }
+    if (off & 2) {
+        if ((v & 0x80) && !(t_ctrl[cpu][t] & 0x80)) { t_cnt[cpu][t] = t_reload[cpu][t]; t_acc[cpu][t] = 0; }
+        t_ctrl[cpu][t] = (uint16_t)v;
+    } else t_reload[cpu][t] = (uint16_t)v;
+}
+static void timer_overflow(int cpu, int t) {
+    t_cnt[cpu][t] = t_reload[cpu][t];
+    if (t_ctrl[cpu][t] & 0x40) irq_raise(cpu, 1u << (3 + t));
+    if (t < 3 && (t_ctrl[cpu][t + 1] & 0x84) == 0x84) { if (++t_cnt[cpu][t + 1] == 0) timer_overflow(cpu, t + 1); }
+}
+void timers_tick(int cpu, uint32_t cycles) {
+    for (int t = 0; t < 4; t++) {
+        uint16_t ctl = t_ctrl[cpu][t];
+        if (!(ctl & 0x80) || (ctl & 4)) continue;
+        t_acc[cpu][t] += cycles;
+        uint32_t d = t_div[ctl & 3], ticks = t_acc[cpu][t] / d;
+        t_acc[cpu][t] %= d;
+        while (ticks) {
+            uint32_t room = 0x10000u - t_cnt[cpu][t];
+            if (ticks < room) { t_cnt[cpu][t] += (uint16_t)ticks; break; }
+            ticks -= room; t_cnt[cpu][t] = 0; timer_overflow(cpu, t);
+        }
+    }
+}
+
+/* ---- DMA ---- */
+static void dma_run(int cpu, int ch) {
+    uint8_t *io = io_of(cpu);
+    uint32_t base = 0xB0 + ch * 12, sad, dad, cnt;
+    memcpy(&sad, io + base, 4); memcpy(&dad, io + base + 4, 4); memcpy(&cnt, io + base + 8, 4);
+    uint32_t mask = cpu == 0 ? 0x1FFFFFu : (ch == 3 ? 0xFFFFu : 0x3FFFu);
+    uint32_t n = cnt & mask; if (!n) n = mask + 1;
+    int w32 = (cnt >> 26) & 1, dinc = (cnt >> 21) & 3, sinc = (cnt >> 23) & 3, step = w32 ? 4 : 2;
+    const BusFns *b = bus[cpu];
+    for (uint32_t i = 0; i < n; i++) {
+        if (w32) b->wr32(dad, b->rd32(sad)); else b->wr16(dad, b->rd16(sad));
+        sad += sinc == 0 ? step : sinc == 1 ? -step : 0;
+        dad += (dinc == 0 || dinc == 3) ? step : dinc == 1 ? -step : 0;
+    }
+    memcpy(io + base, &sad, 4); memcpy(io + base + 4, &dad, 4);
+    if ((cnt >> 25) & 1) { /* repeat bit only matters for timed transfers */ }
+    cnt &= ~0x80000000u;                                         /* finished */
+    memcpy(io + base + 8, &cnt, 4);
+    if (cnt & 0x40000000u) irq_raise(cpu, 1u << (8 + ch));
+}
+static int dma_timing(int cpu, uint32_t cnt) { return cpu == 0 ? (int)((cnt >> 27) & 7) : (int)((cnt >> 28) & 3); }
+void dma_write_hook(int cpu, uint32_t off, int size) {
+    uint8_t *io = io_of(cpu);
+    for (int ch = 0; ch < 4; ch++) {
+        uint32_t cnt_off = 0xB8 + ch * 12;
+        if (off + (uint32_t)size > cnt_off + 2 && off <= cnt_off + 3) {
+            uint32_t cnt; memcpy(&cnt, io + cnt_off, 4);
+            if ((cnt & 0x80000000u) && dma_timing(cpu, cnt) == 0) dma_run(cpu, ch);
+        }
+    }
+}
+void dma_card_trigger(int cpu, uint32_t words) {                 /* DMA timing "game card data ready" (ARM9: 5, ARM7: 2) */
+    uint8_t *io = io_of(cpu);
+    for (int ch = 0; ch < 4; ch++) {
+        uint32_t base = 0xB0 + ch * 12, dad, cnt;
+        memcpy(&dad, io + base + 4, 4); memcpy(&cnt, io + base + 8, 4);
+        if (!(cnt & 0x80000000u) || dma_timing(cpu, cnt) != (cpu == 0 ? 5 : 2)) continue;
+        int dinc = (cnt >> 21) & 3;
+        for (uint32_t i = 0; i < words; i++) { bus[cpu]->wr32(dad, card_pop_word(cpu)); dad += (dinc == 0 || dinc == 3) ? 4 : dinc == 1 ? (uint32_t)-4 : 0; }
+        memcpy(io + base + 4, &dad, 4);
+        if (!((cnt >> 25) & 1)) { cnt &= ~0x80000000u; memcpy(io + base + 8, &cnt, 4); if (cnt & 0x40000000u) irq_raise(cpu, 1u << (8 + ch)); }
+        break;
+    }
+}
+static void dma_trigger_vblank(int cpu) {
+    uint8_t *io = io_of(cpu);
+    for (int ch = 0; ch < 4; ch++) {
+        uint32_t cnt; memcpy(&cnt, io + 0xB8 + ch * 12, 4);
+        if ((cnt & 0x80000000u) && dma_timing(cpu, cnt) == 1) { uint32_t keep = cnt & (1u << 25); dma_run(cpu, ch); if (keep) { cnt |= 0x80000000u; memcpy(io + 0xB8 + ch * 12, &cnt, 4); } }
+    }
+}
+
+/* ---- scanline clock ---- */
+void machine_tick(void) {
+    machine_clock++;
+    uint32_t line = rt_line();
+    for (int cpu = 0; cpu < 2; cpu++) {
+        uint8_t *io = io_of(cpu);
+        uint8_t ds = io[4];
+        if (line == 192) { if (ds & 0x08) irq_raise(cpu, 1u); dma_trigger_vblank(cpu); }
+        if (line < 192 && (ds & 0x10)) irq_raise(cpu, 2u);
+        if ((ds & 0x20) && line == ((uint32_t)io[5] | ((ds & 0x80) ? 0x100u : 0))) irq_raise(cpu, 4u);
+        timers_tick(cpu, 2130);
+    }
+}
+
+/* ---- game card (ROM image read from a host file); EXMEMCNT bit 11 selects the owning CPU ---- */
+uint16_t exmemcnt;
+static FILE *rom_file;
+void rt_card_set_rom(FILE *f) { rom_file = f; }
+static uint8_t card_buf[0x4000]; static uint32_t card_len, card_pos, card_ctl_shadow; static int card_busy, card_cpu;
+static int card_owner(void) { return (exmemcnt >> 11) & 1; }
+static void card_irq_done(void) { if (io_of(card_cpu)[0x1A1] & 0x40) irq_raise(card_cpu, 1u << 19); }
+uint32_t card_ctrl_read(int cpu) {
+    if (cpu != card_owner()) return 0;
+    uint32_t v = card_ctl_shadow & 0x7F7FFFFFu;
+    if (card_busy) { v |= 0x80000000u; if (card_pos < card_len) v |= 0x00800000u; }
+    return v;
+}
+uint32_t card_pop_word(int cpu) {
+    uint32_t v = 0; (void)cpu;
+    if (card_pos < card_len) { memcpy(&v, card_buf + card_pos, 4); card_pos += 4; if (card_pos >= card_len) { card_busy = 0; card_irq_done(); } }
+    return v;
+}
+void card_ctrl_write(int cpu, uint32_t ctrl) {
+    if (cpu != card_owner()) return;
+    if (!(ctrl & 0x80000000u)) { card_ctl_shadow = ctrl; return; }
+    static const uint32_t sizes[8] = { 0, 0x200, 0x400, 0x800, 0x1000, 0x2000, 0x4000, 4 };
+    const uint8_t *cmd = io_of(cpu) + 0x1A8;
+    uint32_t len = sizes[(ctrl >> 24) & 7];
+    card_cpu = cpu; card_ctl_shadow = ctrl & ~0x80000000u; card_pos = 0; card_len = len;
+    memset(card_buf, 0xFF, sizeof card_buf);
+    if (cmd[0] == 0xB7 || cmd[0] == 0xB9) {
+        uint32_t addr = ((uint32_t)cmd[1] << 24) | ((uint32_t)cmd[2] << 16) | ((uint32_t)cmd[3] << 8) | cmd[4];
+        if (addr < 0x8000) addr = 0x8000 + (addr & 0x1FF);           /* normal-mode reads below 0x8000 are redirected */
+        if (rom_file && len) {
+            uint32_t base = addr & ~0xFFFu, off = addr & 0xFFFu;
+            if (len > 0x1000) { fseek(rom_file, (long)addr, SEEK_SET); if (fread(card_buf, 1, len, rom_file) != len) {} }
+            else {
+                static uint8_t page[0x1000]; memset(page, 0xFF, sizeof page);
+                fseek(rom_file, (long)base, SEEK_SET); if (fread(page, 1, 0x1000, rom_file) == 0) {}
+                for (uint32_t i = 0; i < len; i++) card_buf[i] = page[(off + i) & 0xFFF];
+            }
+        }
+    } else if (cmd[0] == 0x90 || cmd[0] == 0xB8) {
+        uint32_t id = 0x00000FC2; for (uint32_t i = 0; i + 4 <= len; i += 4) memcpy(card_buf + i, &id, 4);
+    } else if (len) fprintf(stderr, "[card] unhandled command %02X\n", cmd[0]);
+    card_busy = len != 0;
+    if (!len) card_irq_done(); else dma_card_trigger(cpu, len / 4);
+}
+
+/* ---- backup memory on the game card's serial bus (AUXSPI): 64 KiB EEPROM with 16-bit addressing ---- */
+#define EE_SIZE 0x10000u
+static uint8_t eeprom[EE_SIZE]; static int ee_loaded; static const char *ee_path;
+static uint16_t aux_cnt; static uint8_t aux_out;
+static int ee_step; static uint8_t ee_cmd, ee_wel; static uint32_t ee_addr; static int ee_dirty;
+void rt_eeprom_init(const char *save_path) {
+    memset(eeprom, 0xFF, sizeof eeprom); ee_path = save_path; ee_loaded = 1;
+    if (save_path) { FILE *f = fopen(save_path, "rb"); if (f) { size_t n = fread(eeprom, 1, EE_SIZE, f); (void)n; fclose(f); } }
+}
+void rt_eeprom_flush(void) {
+    if (ee_path && ee_dirty) { FILE *f = fopen(ee_path, "wb"); if (f) { fwrite(eeprom, 1, EE_SIZE, f); fclose(f); } ee_dirty = 0; }
+}
+static uint8_t ee_byte(uint8_t in, int last) {
+    uint8_t out = 0xFF;
+    if (!ee_loaded) rt_eeprom_init(NULL);
+    if (ee_step == 0) { ee_cmd = in; ee_step = 1; ee_addr = 0; out = 0xFF;
+        if (in == 0x06) ee_wel = 1; else if (in == 0x04) ee_wel = 0; }
+    else if (ee_cmd == 0x05) out = (uint8_t)(ee_wel << 1);                       /* RDSR: not busy; 512 Kbit parts report BP bits 0 */
+    else if (ee_cmd == 0x03 || ee_cmd == 0x02) {
+        if (ee_step <= 2) { ee_addr = (ee_addr << 8) | in; ee_step++; out = 0xFF; }
+        else if (ee_cmd == 0x03) { out = eeprom[ee_addr & (EE_SIZE - 1)]; ee_addr++; }
+        else if (ee_wel) { uint32_t pg = ee_addr & ~0x7Fu; eeprom[ee_addr & (EE_SIZE - 1)] = in; ee_addr = pg | ((ee_addr + 1) & 0x7F); ee_dirty = 1; }
+    }
+    if (last) { if (ee_cmd == 0x02) ee_wel = 0; ee_step = 0; }
+    return out;
+}
+uint32_t auxspi_read(int cpu, uint32_t off, int size) {
+    (void)cpu; uint32_t v;
+    if (off == 0x1A0) v = aux_cnt & 0xE0C3; else if (off == 0x1A2) v = aux_out; else return 0;
+    (void)size; return v;
+}
+void auxspi_write(int cpu, uint32_t off, uint32_t v, int size) {
+    (void)cpu; (void)size;
+    if (off == 0x1A0) { aux_cnt = (uint16_t)v; if (!(v & 0x8000)) ee_step = 0; }
+    else if (off == 0x1A2 && (aux_cnt & 0x8000) && (aux_cnt & 0x2000)) {
+        aux_out = ee_byte((uint8_t)v, !(aux_cnt & 0x40));
+        if (aux_cnt & 0x4000) irq_raise(card_busy ? card_cpu : card_owner(), 1u << 20);
+    }
+}

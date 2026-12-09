@@ -4,11 +4,20 @@
 mod lift;
 use std::{collections::{BTreeMap, BTreeSet}, fmt::Write as _, fs, process::exit};
 
-const BASE: u32 = 0x0200_0000;
-const STATIC_SIZE: u32 = 0x9F7A0;
-/// code regions: (runtime base address, size, offset in arm9.bin)
-const REGIONS: [(u32, u32, u32); 2] = [(BASE, STATIC_SIZE, 0), (0x01FF_8000, 0x3A60, STATIC_SIZE)];
-fn region(a: u32) -> Option<(u32, u32, u32)> { REGIONS.iter().copied().find(|&(b, s, _)| a >= b && a < b + s) }
+use std::sync::OnceLock;
+/// One CPU's code layout: regions are (runtime base address, size, offset in the binary).
+struct Cfg { name: &'static str, regions: Vec<(u32, u32, u32)>, roots: Vec<u32>, loose_limit: u32 }
+static CFG: OnceLock<Cfg> = OnceLock::new();
+fn cfg() -> &'static Cfg { CFG.get().unwrap() }
+fn region(a: u32) -> Option<(u32, u32, u32)> { cfg().regions.iter().copied().find(|&(b, s, _)| a >= b && a < b + s) }
+fn arm9_cfg() -> Cfg {
+    // static image + one ITCM autoload block (see docs/ANALYSIS.md)
+    Cfg { name: "arm9", regions: vec![(0x0200_0000, 0x9F7A0, 0), (0x01FF_8000, 0x3A60, 0x9F7A0)], roots: vec![0x0200_0800], loose_limit: 0x0209_3000 }
+}
+fn arm7_cfg() -> Cfg {
+    // crt0 in main RAM, then two autoloaded blocks: code in ARM7 WRAM and a block at the top of main RAM
+    Cfg { name: "arm7", regions: vec![(0x0238_0000, 0x21C, 0), (0x037F_8000, 0xF678, 0x21C), (0x027E_0000, 0x17878, 0xF894)], roots: vec![0x0238_0000, 0x037F_8000], loose_limit: 0x0380_7700 }
+}
 const BLOCKS_PER_FILE: usize = 1500;
 
 fn word(d: &[u8], a: u32) -> u32 {
@@ -16,7 +25,7 @@ fn word(d: &[u8], a: u32) -> u32 {
     let o = (a - b + off) as usize;
     u32::from_le_bytes(d[o..o + 4].try_into().unwrap())
 }
-fn in_code(a: u32) -> bool { region(a).is_some() && a & 3 == 0 }
+fn in_code(a: u32) -> bool { region(a).is_some() && a & 3 == 0 && !(cfg().name == "arm9" && a >= 0x0209_3000) }
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -28,17 +37,18 @@ fn main() {
         println!("/* ends={} bad={} targets={:x?} */", l.ends, l.bad, l.targets);
         return;
     }
-    if a.len() < 3 { eprintln!("usage: armlift <arm9.bin> <outdir>"); exit(2); }
-    let d = fs::read(&a[1]).expect("read arm9");
-    let out = &a[2];
+    if a.len() < 3 { eprintln!("usage: armlift [arm9|arm7] <binary> <outdir>"); exit(2); }
+    let (which, bin, out) = if a.len() >= 4 { (a[1].as_str(), &a[2], &a[3]) } else { ("arm9", &a[1], &a[2]) };
+    CFG.set(if which == "arm7" { arm7_cfg() } else { arm9_cfg() }).ok().unwrap();
+    let d = fs::read(bin).expect("read binary");
     fs::create_dir_all(out).unwrap();
 
     // ---- discovery ----
     let mut insns: BTreeMap<u32, lift::Lifted> = BTreeMap::new();
     let mut leaders: BTreeSet<u32> = BTreeSet::new();
-    let mut work: Vec<u32> = vec![BASE + 0x800];
-    leaders.insert(BASE + 0x800);
-    for &(b, sz, _) in &REGIONS {
+    let mut work: Vec<u32> = cfg().roots.clone();
+    for &r in &cfg().roots { leaders.insert(r); }
+    for &(b, sz, _) in &cfg().regions {
         let mut a0 = b;
         while a0 < b + sz {
             let w = word(&d, a0);
@@ -48,7 +58,7 @@ fn main() {
     }
     let mut thumb_targets: BTreeSet<u32> = BTreeSet::new();
     let mut pass = 0;
-    let code_limit: u32 = std::env::var("ARMLIFT_CODE_LIMIT").ok().and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()).unwrap_or(0x0209_3000);
+    let code_limit: u32 = std::env::var("ARMLIFT_CODE_LIMIT").ok().and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()).unwrap_or(cfg().loose_limit);
     loop {
         while let Some(mut ad) = work.pop() {
             while in_code(ad) && !insns.contains_key(&ad) {
@@ -64,6 +74,14 @@ fn main() {
                         leaders.insert(t); work.push(t); t += 4;
                     }
                 }
+                // `mov lr, pc` / `add lr, pc, #n`: the instruction two words ahead is a return point of an indirect call
+                if (w & 0x0FFF_FFFF) == 0x01A0_E00F { leaders.insert(ad + 8); work.push(ad + 8); }
+                if (w & 0x0FFF_FF00) == 0x028F_E000 { let t = ad.wrapping_add(8).wrapping_add((w & 0xFF).rotate_right(((w >> 8) & 15) * 2)); if in_code(t) { leaders.insert(t); work.push(t); } }
+                // `ldr lr, =label` followed by an indirect jump (OS_IrqHandler style): the literal is a return point
+                if (w & 0x0F7F_F000) == 0x051F_E000 || (w & 0x0FFF_F000) == 0x059F_E000 {
+                    let imm = w & 0xFFF; let lit = if w & (1 << 23) != 0 { ad + 8 + imm } else { ad + 8 - imm };
+                    if in_code(lit) { let v = word(&d, lit); if in_code(v & !1) && v & 1 == 0 { leaders.insert(v); work.push(v); } }
+                }
                 insns.insert(ad, l);
                 for t in tg {
                     if t & 1 == 1 { thumb_targets.insert(t & !1); } else if in_code(t) { leaders.insert(t); work.push(t); }
@@ -76,7 +94,7 @@ fn main() {
         // data pointers into discovered code become leaders (function tables, vtables, switch tables)
         let mut added = 0;
         let mut ps: Vec<u32> = vec![];
-        for &(b, sz, _) in &REGIONS { let mut x = b; while x < b + sz { ps.push(x); x += 4; } }
+        for &(b, sz, _) in &cfg().regions { let mut x = b; while x < b + sz { ps.push(x); x += 4; } }
         for p in ps {
             if !insns.contains_key(&p) {
                 let v = word(&d, p);
@@ -87,7 +105,7 @@ fn main() {
                     let w = word(&d, t);
                     // function-pointer tables (ctor lists, vtables): accept targets inside the code area that begin like a function
                     let looks = (w & 0xFFFF_4000) == 0xE92D_4000 || w == 0xE12F_FF1E || (w & 0xFFFF_F000) == 0xE59F_C000 || (w & 0xFFFF_0000) == 0xE59F_0000;
-                    let prev_ok = t == BASE || !insns.contains_key(&(t - 4)) || insns[&(t - 4)].ends;
+                    let prev_ok = !insns.contains_key(&(t - 4)) || insns[&(t - 4)].ends;
                     if t < code_limit && (looks || (prev_ok && w != 0 && (w >> 28) < 0xF && (w >> 25) & 7 != 6 && (w >> 25) & 7 != 7)) {
                         leaders.insert(t); work.push(t); added += 1;
                     }
@@ -95,18 +113,19 @@ fn main() {
             }
         }
         pass += 1;
-        if added == 0 || pass > 4 || work.is_empty() && added == 0 { break; }
+        if added == 0 || pass > 60 { break; }
         if work.is_empty() { break; }
     }
     let bad = insns.values().filter(|l| l.bad).count();
     eprintln!("discovered {} instructions, {} leaders, {} undecodable, {} thumb targets {:x?}", insns.len(), leaders.len(), bad, thumb_targets.len(), thumb_targets);
 
     // ---- emission ----
+    let name = cfg().name;
     let mut blocks: Vec<u32> = leaders.iter().copied().filter(|l| insns.contains_key(l)).collect();
     blocks.sort();
+    let regs = &cfg().regions;
     let mut decls = String::from("#pragma once\n#include \"arm_rt.h\"\n");
-    let mut table = String::from("#include \"blocks.h\"\nconst ArmBlock arm9_table[] = {\n");
-    let mut itcm = String::from("#include \"blocks.h\"\nconst ArmBlock itcm_table[] = {\n");
+    let mut tabs: Vec<String> = regs.iter().enumerate().map(|(i, _)| format!("static const ArmBlock {name}_tab{i}[] = {{\n")).collect();
     for (fi, chunk) in blocks.chunks(BLOCKS_PER_FILE).enumerate() {
         let mut f = String::from("#include \"arm_rt.h\"\n#include \"blocks.h\"\n");
         for &start in chunk {
@@ -125,25 +144,27 @@ fn main() {
                 if leaders.contains(&ad) || !insns.contains_key(&ad) { writeln!(body, "  return 0x{ad:08X}u;").unwrap(); break; }
             }
             for &x in &addrs {
-                if x >= BASE { writeln!(table, "  [0x{:X}] = B_{start:08X},", (x - BASE) >> 2).unwrap(); }
-                else { writeln!(itcm, "  [0x{:X}] = B_{start:08X},", (x - 0x01FF_8000) >> 2).unwrap(); }
+                let ri = regs.iter().position(|&(b, sz, _)| x >= b && x < b + sz).unwrap();
+                writeln!(tabs[ri], "  [0x{:X}] = B_{start:08X},", (x - regs[ri].0) >> 2).unwrap();
             }
             writeln!(f, "uint32_t B_{start:08X}(Cpu *c) {{\n  uint32_t *R = c->r;").unwrap();
             if addrs.len() > 1 {
                 writeln!(f, "  if (c->pc_in != 0x{start:08X}u) switch (c->pc_in) {{").unwrap();
-                for &x in &addrs[1..] { writeln!(f, "    case 0x{x:08X}u: goto L_{x:08X};").unwrap(); }
+                for &x in &addrs[1..] { writeln!(f, "    case 0x{x:08X}u: goto L_{x:08X};", x = x).unwrap(); }
                 writeln!(f, "    default: break;\n  }}").unwrap();
             }
             f.push_str(&body);
             f.push_str("}\n");
         }
-        fs::write(format!("{out}/arm9_{fi:03}.c"), f).unwrap();
+        fs::write(format!("{out}/{name}_{fi:03}.c"), f).unwrap();
     }
-    table.push_str("};\n");
-    itcm.push_str("};\n");
-    writeln!(decls, "extern const ArmBlock arm9_table[];\n#define ARM9_TABLE_SIZE 0x{:X}u\nextern const ArmBlock itcm_table[];\n#define ITCM_TABLE_SIZE 0x{:X}u", STATIC_SIZE >> 2, 0x3A60u32 >> 2).unwrap();
-    fs::write(format!("{out}/itcm_table.c"), itcm).unwrap();
+    let mut t = String::from("#include \"blocks.h\"\n");
+    for tab in &mut tabs { tab.push_str("};\n"); t.push_str(tab); }
+    writeln!(t, "const CodeRegion {name}_regions[] = {{").unwrap();
+    for (i, &(b, sz, _)) in regs.iter().enumerate() { writeln!(t, "  {{ 0x{b:08X}u, 0x{sz:X}u, {name}_tab{i} }},").unwrap(); }
+    t.push_str("};\n");
+    writeln!(decls, "extern const CodeRegion {name}_regions[];\n#define {}_NREGIONS {}", name.to_uppercase(), regs.len()).unwrap();
+    fs::write(format!("{out}/{name}_tables.c"), t).unwrap();
     fs::write(format!("{out}/blocks.h"), decls).unwrap();
-    fs::write(format!("{out}/arm9_table.c"), table).unwrap();
     eprintln!("wrote {} blocks in {} files to {out}", blocks.len(), blocks.chunks(BLOCKS_PER_FILE).count());
 }

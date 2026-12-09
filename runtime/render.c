@@ -1,0 +1,173 @@
+/* Debug software renderer for the two 2D engines (no 3D layer yet). Writes PPM files. MIT licensed. */
+#include "machine.h"
+#include <stdlib.h>
+#include <string.h>
+
+void rt_video_state(const uint8_t **io, const uint8_t **pal, const uint8_t **vram, const uint8_t **oam);
+
+static const uint8_t *g_io, *g_pal, *g_vram, *g_oam;
+static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
+static uint32_t rd32l(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
+static uint32_t rgb(uint16_t c) { uint32_t r = (c & 31) << 3, g = ((c >> 5) & 31) << 3, b = ((c >> 10) & 31) << 3; return (r << 16) | (g << 8) | b; }
+
+typedef struct { uint32_t col; uint8_t prio; uint8_t set; } Px;
+
+/* Extended palettes live in VRAM banks E-H; the game uploads them through LCDC addresses while the banks are in LCDC mode. */
+static const uint8_t *extpal_ptr(int eng, int obj, uint32_t byteoff) {
+    uint32_t vcnt = 0x240;
+    if (!eng && !obj) {                                         /* BG ext palette, engine A: E (64K), F/G (16K each, offset picks slot pair) */
+        uint8_t e = g_io[vcnt + 4], f = g_io[vcnt + 5], g = g_io[vcnt + 6];
+        if ((e & 0x87) == 0x84) return g_vram + 0x880000 - 0x800000 + byteoff;
+        if ((f & 0x87) == 0x84) { uint32_t o = ((f >> 3) & 3) * 0x4000; if (byteoff >= o && byteoff < o + 0x4000) return g_vram + (0x890000 & 0x7FFFFF) + (byteoff - o); }
+        if ((g & 0x87) == 0x84) { uint32_t o = ((g >> 3) & 3) * 0x4000; if (byteoff >= o && byteoff < o + 0x4000) return g_vram + (0x894000 & 0x7FFFFF) + (byteoff - o); }
+    } else if (!eng && obj) {                                   /* OBJ ext palette, engine A: F or G with MST 5 */
+        uint8_t f = g_io[vcnt + 5], g = g_io[vcnt + 6];
+        if ((f & 0x87) == 0x85) return g_vram + (0x890000 & 0x7FFFFF) + (byteoff & 0x3FFF);
+        if ((g & 0x87) == 0x85) return g_vram + (0x894000 & 0x7FFFFF) + (byteoff & 0x3FFF);
+    } else if (eng && !obj) {                                   /* BG ext palette, engine B: H */
+        if ((g_io[0x248] & 0x87) == 0x82) return g_vram + (0x898000 & 0x7FFFFF) + byteoff;
+    }
+    return NULL;
+}
+static uint16_t bg_color(int eng, uint32_t dispcnt, int n, uint16_t cnt, int palnum, int idx, int bpp8) {
+    if (bpp8 && ((dispcnt >> 30) & 1)) {
+        int slot = n; if (n < 2 && (cnt & 0x2000)) slot += 2;
+        const uint8_t *p = extpal_ptr(eng, 0, (uint32_t)slot * 0x2000 + (uint32_t)palnum * 0x200 + (uint32_t)idx * 2);
+        if (p) return rd16(p);
+    }
+    return rd16(g_pal + (eng ? 0x400 : 0) + idx * 2);
+}
+
+static void draw_text_bg(Px *line, int y, int eng, int n, uint16_t cnt, uint32_t dispcnt) {
+    uint32_t regb = eng ? 0x1000 : 0;
+    int prio = cnt & 3, bpp8 = (cnt >> 7) & 1, size = (cnt >> 14) & 3;
+    uint32_t cbase = (((cnt >> 2) & 15) * 0x4000) + (eng ? 0 : ((dispcnt >> 24) & 7) * 0x10000);
+    uint32_t sbase = (((cnt >> 8) & 31) * 0x800) + (eng ? 0 : ((dispcnt >> 27) & 7) * 0x10000);
+    uint32_t vbase = eng ? 0x06200000u : 0x06000000u;
+    int hofs = rd16(g_io + regb + 0x10 + 4 * n) & 0x1FF, vofs = rd16(g_io + regb + 0x12 + 4 * n) & 0x1FF;
+    int w = (size & 1) ? 512 : 256, h = (size & 2) ? 512 : 256;
+    int yy = (y + vofs) % h;
+    for (int x = 0; x < 256; x++) {
+        int xx = (x + hofs) % w;
+        uint32_t sb = sbase + ((yy / 256) * ((size & 1) ? 2 : 1) + (xx / 256)) * 0x800;
+        int tx = (xx % 256) / 8, ty = (yy % 256) / 8;
+        uint16_t e = rd16(g_vram + (vbase - 0x06000000u) + sb + 2 * (ty * 32 + tx));
+        int tile = e & 0x3FF, fx = xx & 7, fy = yy & 7;
+        if (e & 0x400) fx = 7 - fx;
+        if (e & 0x800) fy = 7 - fy;
+        uint32_t ta = (vbase - 0x06000000u) + cbase + tile * (bpp8 ? 64 : 32);
+        int idx, palnum = e >> 12;
+        if (bpp8) idx = g_vram[ta + fy * 8 + fx]; else { uint8_t b = g_vram[ta + fy * 4 + fx / 2]; idx = (fx & 1) ? b >> 4 : b & 15; if (idx) idx += palnum * 16; }
+        if (!idx) continue;
+        if (!line[x].set || prio <= line[x].prio) { line[x].col = rgb(bg_color(eng, dispcnt, n, cnt, palnum, idx, bpp8)); line[x].prio = (uint8_t)prio; line[x].set = 1; }
+    }
+}
+
+static void draw_ext_bg(Px *line, int y, int eng, int n, uint16_t cnt, uint32_t dispcnt) {
+    uint32_t regb = eng ? 0x1000 : 0;
+    int prio = cnt & 3, size = (cnt >> 14) & 3;
+    uint32_t vbase = eng ? 0x06200000u : 0x06000000u;
+    uint32_t pr = regb + 0x20 + (n - 2) * 0x10;
+    int16_t pa = (int16_t)rd16(g_io + pr), pb_ = (int16_t)rd16(g_io + pr + 2), pc = (int16_t)rd16(g_io + pr + 4), pd = (int16_t)rd16(g_io + pr + 6);
+    int32_t x0 = (int32_t)(rd32l(g_io + pr + 8) << 4) >> 4, y0 = (int32_t)(rd32l(g_io + pr + 12) << 4) >> 4;
+    int bitmap = (cnt >> 7) & 1, direct = (cnt >> 2) & 1;
+    int dim = bitmap ? (size == 0 ? 128 : size == 1 ? 256 : size == 2 ? 512 : 512) : (128 << size);
+    int dimy = bitmap ? (size == 0 ? 128 : size == 1 ? 256 : size == 2 ? 256 : 512) : dim;
+    uint32_t sbase = ((cnt >> 8) & 31) * (bitmap ? 0x4000 : 0x800), cbase = ((cnt >> 2) & 15) * 0x4000;
+    for (int x = 0; x < 256; x++) {
+        int32_t px = (x0 + pa * x + pb_ * y) >> 8, py = (y0 + pc * x + pd * y) >> 8;
+        if (cnt & 0x2000) { px = ((px % dim) + dim) % dim; py = ((py % dimy) + dimy) % dimy; } else if (px < 0 || py < 0 || px >= dim || py >= dimy) continue;
+        uint32_t base = vbase - 0x06000000u;
+        uint32_t col; int set = 0;
+        if (bitmap) {
+            if (direct) { uint16_t c = rd16(g_vram + base + sbase + 2 * (py * dim + px)); if (c & 0x8000) { col = rgb(c); set = 1; } }
+            else { int idx = g_vram[base + sbase + py * dim + px]; if (idx) { col = rgb(rd16(g_pal + (eng ? 0x400 : 0) + idx * 2)); set = 1; } }
+        } else {
+            uint16_t e = rd16(g_vram + base + sbase + 2 * ((py / 8) * (dim / 8) + px / 8));
+            int tile = e & 0x3FF, fx = px & 7, fy = py & 7; if (e & 0x400) fx = 7 - fx; if (e & 0x800) fy = 7 - fy;
+            int idx = g_vram[base + cbase + tile * 64 + fy * 8 + fx];
+            if (idx) { col = rgb(bg_color(eng, dispcnt, n, cnt, e >> 12, idx, 1)); set = 1; if (getenv("DBZ_DBG") && y == 96 && x == 128) fprintf(stderr, "[render] eng %d bg%d e=%04X idx=%d pal=%d col=%06X extpal=%p\n", eng, n, e, idx, e >> 12, col, (const void *)extpal_ptr(eng, 0, 3 * 0x2000 + (e >> 12) * 0x200 + idx * 2)); }
+        }
+        if (set && (!line[x].set || prio <= line[x].prio)) { line[x].col = col; line[x].prio = (uint8_t)prio; line[x].set = 1; }
+    }
+}
+
+static void draw_obj(Px *line, int y, int eng, uint32_t dispcnt) {
+    static const int sw[4][4] = { {8,16,32,64}, {16,32,32,64}, {8,8,16,32}, {0,0,0,0} }, sh[4][4] = { {8,16,32,64}, {8,8,16,32}, {16,32,32,64}, {0,0,0,0} };
+    const uint8_t *oam = g_oam + (eng ? 0x400 : 0);
+    uint32_t vbase = eng ? 0x06600000u : 0x06400000u;
+    int map1d = (dispcnt >> 4) & 1; int bshift = eng ? ((dispcnt >> 20) & 3) : ((dispcnt >> 20) & 3);
+    for (int i = 127; i >= 0; i--) {
+        uint16_t a0 = rd16(oam + i * 8), a1 = rd16(oam + i * 8 + 2), a2 = rd16(oam + i * 8 + 4);
+        int rs = (a0 >> 8) & 1, dis = (a0 >> 9) & 1, shape = (a0 >> 14) & 3, size = (a1 >> 14) & 3;
+        if (!rs && dis) continue;
+        if (((a0 >> 10) & 3) == 3) continue;                   /* bitmap objects not supported */
+        int w = sw[shape][size], h = sh[shape][size]; if (!w) continue;
+        int ox = a1 & 0x1FF; if (ox >= 256) ox -= 512;
+        int oy = a0 & 0xFF; int dw = w, dh = h; if (rs && (a0 & 0x200)) { dw *= 2; dh *= 2; }
+        int ry = (y - oy) & 0xFF; if (ry >= dh) continue;
+        int bpp8 = (a0 >> 13) & 1, tile = a2 & 0x3FF, pal = (a2 >> 12) & 15, prio = (a2 >> 10) & 3;
+        int16_t pa = 0x100, pb = 0, pc = 0, pd = 0x100;
+        if (rs) { int g = (a1 >> 9) & 31; const uint8_t *p = oam + g * 32; pa = (int16_t)rd16(p + 6); pb = (int16_t)rd16(p + 14); pc = (int16_t)rd16(p + 22); pd = (int16_t)rd16(p + 30); }
+        for (int dx = 0; dx < dw; dx++) {
+            int sx = ox + dx; if (sx < 0 || sx >= 256) continue;
+            int tx, ty;
+            if (rs) { int cx = dx - dw / 2, cy = ry - dh / 2; tx = ((pa * cx + pb * cy) >> 8) + w / 2; ty = ((pc * cx + pd * cy) >> 8) + h / 2; if (tx < 0 || ty < 0 || tx >= w || ty >= h) continue; }
+            else { tx = dx; ty = ry; if (a1 & 0x1000) tx = w - 1 - tx; if (a1 & 0x2000) ty = h - 1 - ty; }
+            int tcol = tx / 8, trow = ty / 8, fx = tx & 7, fy = ty & 7;
+            int tn = map1d ? tile * (1 << bshift) + trow * (w / 8) * (bpp8 ? 2 : 1) + tcol * (bpp8 ? 2 : 1) : tile + trow * 32 * (bpp8 ? 1 : 1) + tcol * (bpp8 ? 2 : 1);
+            uint32_t ta = (vbase - 0x06000000u) + (uint32_t)tn * 32 + (bpp8 ? fy * 8 + fx : fy * 4 + fx / 2);
+            int idx = bpp8 ? g_vram[ta] : ((fx & 1) ? g_vram[ta] >> 4 : g_vram[ta] & 15);
+            if (!idx) continue;
+            uint16_t c16;
+            if (bpp8 && ((dispcnt >> 31) & 1)) { const uint8_t *ep = extpal_ptr(eng, 1, (uint32_t)pal * 0x200 + (uint32_t)idx * 2); c16 = ep ? rd16(ep) : rd16(g_pal + (eng ? 0x600 : 0x200) + idx * 2); }
+            else { if (!bpp8) idx += pal * 16; c16 = rd16(g_pal + (eng ? 0x600 : 0x200) + idx * 2); }
+            if (!line[sx].set || prio <= line[sx].prio) { line[sx].col = rgb(c16); line[sx].prio = (uint8_t)prio; line[sx].set = 1; }
+        }
+    }
+}
+
+static void render_engine(uint32_t *fb, int eng) {
+    uint32_t regb = eng ? 0x1000 : 0;
+    uint32_t dispcnt = rd32l(g_io + regb);
+    int mode = (dispcnt >> 16) & 3;
+    for (int y = 0; y < 192; y++) {
+        Px line[256]; memset(line, 0, sizeof line);
+        uint32_t back = rgb(rd16(g_pal + (eng ? 0x400 : 0)));
+        if (mode == 1) {
+            for (int pri = 3; pri >= 0; pri--) {
+                for (int n = 3; n >= 0; n--) {
+                    if (!((dispcnt >> (8 + n)) & 1)) continue;
+                    { const char *lm = getenv("DBZ_LAYERS"); if (lm && !((strtoul(lm, 0, 16) >> n) & 1)) continue; }
+                    uint16_t cnt = rd16(g_io + regb + 8 + 2 * n);
+                    if ((cnt & 3) != pri) continue;
+                    int bgmode = dispcnt & 7;
+                    if (n == 0 && !eng && (dispcnt & 8)) continue;       /* 3D layer */
+                    int ext = (bgmode == 3 && n == 3) || (bgmode >= 4 && n == 2) || (bgmode == 5 && n == 3) || (bgmode == 1 && n == 2) || (bgmode == 2 && (n == 2 || n == 3)) || (bgmode == 6 && n == 2);
+                    if (bgmode == 3 && n == 3 || bgmode == 4 && n == 3 && 0) draw_ext_bg(line, y, eng, n, cnt, dispcnt);
+                    else if (ext && (bgmode == 5)) draw_ext_bg(line, y, eng, n, cnt, dispcnt);
+                    else draw_text_bg(line, y, eng, n, cnt, dispcnt);
+                }
+            }
+            { const char *lm = getenv("DBZ_LAYERS"); if ((dispcnt >> 12) & 1 && (!lm || ((strtoul(lm, 0, 16) >> 4) & 1))) draw_obj(line, y, eng, dispcnt); }
+        }
+        for (int x = 0; x < 256; x++) fb[y * 256 + x] = (mode == 0) ? 0xFFFFFF : (line[x].set ? line[x].col : back);
+    }
+}
+
+void rt_dump_screens(const char *prefix) {
+    rt_video_state(&g_io, &g_pal, &g_vram, &g_oam);
+    static uint32_t a[256 * 192], b[256 * 192];
+    render_engine(a, 0); render_engine(b, 1);
+    uint32_t powcnt = rd16(g_io + 0x304);
+    uint32_t *top = (powcnt & 0x8000) ? a : b, *bot = (powcnt & 0x8000) ? b : a;
+    char name[600];
+    for (int s = 0; s < 2; s++) {
+        snprintf(name, sizeof name, "%s_%s.ppm", prefix, s ? "bottom" : "top");
+        FILE *f = fopen(name, "wb"); if (!f) continue;
+        fprintf(f, "P6\n256 192\n255\n");
+        uint32_t *src = s ? bot : top;
+        for (int i = 0; i < 256 * 192; i++) { fputc((src[i] >> 16) & 255, f); fputc((src[i] >> 8) & 255, f); fputc(src[i] & 255, f); }
+        fclose(f);
+    }
+}
