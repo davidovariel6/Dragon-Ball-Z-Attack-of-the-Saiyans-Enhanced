@@ -1,8 +1,20 @@
 # Roadmap
 
-1. **Extract** – ndsx dumps ARM9/ARM7 + files (done, verified: 7010 files).
-2. **Analyse** (started, see ANALYSIS.md) – overlays (y9 table), compression (BLZ/LZ77/etc.), asset formats (NCGR/NCLR/NSCR/NANR/NSBMD), script/battle data.
-3. **Recompile ARM9** – lift ARM/Thumb code to C/Rust (function discovery via entry + vtables/jump tables), generated at build time from the user's ROM, never committed.
-4. **Runtime** – hardware layer for 2D engines A/B, 3D geometry engine, touch, input, audio (ARM7 sound), file system, saves (SDL3 + GPU renderer).
-5. **Enhancements** – internal resolution scale, widescreen, frame pacing, keyboard/controller mapping, mod loader, QoL (fast text/battles).
-6. **Packaging** – Windows build that asks for the ROM on first start.
+1. **Extract** - ndsx dumps ARM9/ARM7 + files (done, 7010 files).
+2. **Analyse** - see ANALYSIS.md (done as far as needed so far).
+3. **Recompile ARM9 + ARM7** - armlift (done).
+4. **Runtime** - 2D engines, 3D engine (gx.c), VRAM banks, input, touch, saves, HW divider (done); audio and 3D extras open.
+5. **Application shell** (done 2026-12-09, basis): dark SDL3 window with native dark menu bar (Game / Graphics / View / Help), settings.ini + controls.ini, layouts (stacked / side by side / swap), window size, integer scaling, fullscreen, pause, fast forward, screenshots (PNG), reset; dark setup wizard (Install.bat -> tools/setup-wizard.ps1 -> tools/prepare.ps1: installs VS Build Tools / Rust / LLVM via winget, downloads SDL3 with checksum, builds from the user's ROM), shortcuts, uninstaller.
+6. **Enhancements** - internal resolution scale, widescreen, mod loader, QoL (fast text/battles).
+
+## Current state (2026-12-09)
+Game boots, title screen with 3D logo, intro runs, 60 fps. Menu entries marked "planned" are greyed out placeholders (Enhanced mode, 2x/4x resolution, widescreen).
+
+## Next steps
+1. Audio: ARM7 sound channels + mixer -> SDL audio stream; wire volume/mute menu items.
+2. Play on: first battle, field, save/load; fix whatever 3D/2D features are missing (toon/specular/fog/edge marking/AA, window/blend/mosaic effects, master brightness, BOX_TEST/POS_TEST).
+3. Gamepad support and a controls editor (menu "Controls...").
+4. Enhanced mode: render 3D at 2x-8x internal resolution on the GPU (OpenGL/SDL GPU), smooth textures, HD text.
+5. Widescreen layouts (basic + dynamic), small-screen corner/opacity.
+6. Save slots, export/import save, bug report (F10), update check.
+7. Installer polish: app icon, version stamp, ROM hash check, rebuild/update flow, Linux/Steam Deck.

@@ -1,0 +1,63 @@
+/* Every option of the menu bar, once. A new option only needs a line here and a case in front.c. MIT licensed. */
+#include "menu.h"
+
+#define SUB(t)       { MK_SUB, 0, t, NULL, 0 }
+#define END          { MK_END, 0, NULL, NULL, 0 }
+#define SEP          { MK_SEP, 0, NULL, NULL, 0 }
+#define IT(id, t, k) { MK_ITEM, id, t, k, 0 }
+#define PLAN(id, t)  { MK_ITEM, id, t, NULL, MF_PLANNED }
+
+const MenuItem g_menu_items[] = {
+    SUB("&Game"),
+        IT(MI_PAUSE, "&Pause", "P"),
+        IT(MI_TURBO, "&Fast forward", "Tab"),
+        IT(MI_RESET, "&Reset...", "Ctrl+R"),
+        SEP,
+        SUB("&Volume"),
+            IT(MI_MUTE, "&Mute", "M"),
+            SEP,
+            IT(MI_VOL0, "100%", NULL), IT(MI_VOL0 + 1, "75%", NULL), IT(MI_VOL0 + 2, "50%", NULL), IT(MI_VOL0 + 3, "25%", NULL), IT(MI_VOL0 + 4, "0%", NULL),
+        END,
+        IT(MI_CONTROLS, "&Controls...", NULL),
+        SEP,
+        IT(MI_SHOT, "Save &screenshot", "F12"),
+        IT(MI_OPEN_GAME, "Open the game &folder (saves, screenshots)", NULL),
+        SEP,
+        IT(MI_EXIT, "E&xit", "Alt+F4"),
+    END,
+    SUB("G&raphics"),
+        IT(MI_CLASSIC, "&Classic: exactly like the DS", NULL),
+        PLAN(MI_ENHANCED, "&Enhanced: sharper 3D (planned)"),
+        SEP,
+        SUB("3D &resolution (Enhanced)"),
+            IT(MI_RES1, "1x (DS)", NULL),
+            PLAN(MI_RES2, "2x (planned)"),
+            PLAN(MI_RES4, "4x (planned)"),
+        END,
+        IT(MI_SMOOTH, "&Smooth scaling", NULL),
+    END,
+    SUB("&View"),
+        IT(MI_STACKED, "S&tacked", "F2"),
+        IT(MI_SIDE, "&Side by side", "F2"),
+        PLAN(MI_WIDE, "&Widescreen (planned)"),
+        SEP,
+        IT(MI_SWAP, "Swa&p the screens", "F9"),
+        SEP,
+        SUB("&Window size"),
+            IT(MI_SIZE1, "1x", "F3"), IT(MI_SIZE2, "2x", "F3"), IT(MI_SIZE3, "3x", "F3"), IT(MI_SIZE4, "4x", "F3"), IT(MI_SIZE6, "6x", "F3"), IT(MI_SIZE8, "8x", "F3"),
+        END,
+        IT(MI_INTEGER, "&Integer scaling", NULL),
+        IT(MI_FULL, "&Fullscreen", "F11"),
+        SEP,
+        IT(MI_FPS, "Show the frame &rate in the title", NULL),
+        IT(MI_PAUSE_BG, "Pause when the window is in the &background", NULL),
+    END,
+    SUB("&Help"),
+        IT(MI_CONTROLS, "&Controls...", "F1"),
+        IT(MI_OPEN_SETTINGS, "Open &settings.ini", NULL),
+        IT(MI_WEBSITE, "Project on &GitHub", NULL),
+        SEP,
+        IT(MI_ABOUT, "&About...", NULL),
+    END,
+    { MK_STOP, 0, NULL, NULL, 0 },
+};

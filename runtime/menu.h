@@ -1,0 +1,31 @@
+/* The window's menu bar (Windows, dark): every setting in one place. The frontend owns the settings; this file only builds the menu,
+   reports which item was chosen and shows check marks. Elsewhere the functions do nothing. MIT licensed. */
+#pragma once
+#include <SDL3/SDL.h>
+#include <stddef.h>
+
+enum {
+    MI_NONE = 0,
+    MI_PAUSE = 100, MI_TURBO, MI_RESET, MI_MUTE, MI_SHOT, MI_EXIT, MI_OPEN_GAME,
+    MI_VOL0 = 110,                                  /* + 0..4: 100, 75, 50, 25, 0 % */
+    MI_CLASSIC = 120, MI_ENHANCED, MI_RES1, MI_RES2, MI_RES4, MI_SMOOTH,
+    MI_STACKED = 130, MI_SIDE, MI_WIDE, MI_SWAP, MI_INTEGER, MI_FULL,
+    MI_SIZE1 = 140, MI_SIZE2, MI_SIZE3, MI_SIZE4, MI_SIZE6, MI_SIZE8,
+    MI_FPS = 150, MI_PAUSE_BG,
+    MI_CONTROLS = 160, MI_ABOUT, MI_OPEN_SETTINGS, MI_WEBSITE,
+};
+
+/* kinds in g_menu_items: a submenu runs from MK_SUB to its MK_END; MK_STOP ends the list */
+enum { MK_STOP, MK_SUB, MK_END, MK_ITEM, MK_SEP };
+enum { MF_PLANNED = 1 };                            /* not implemented yet: greyed out, kept so the menu shows where things will go */
+typedef struct { unsigned char kind; int id; const char *label; const char *key; int flags; } MenuItem;
+extern const MenuItem g_menu_items[];
+
+void menu_init(SDL_Window *win);
+void menu_show(int on);                             /* hidden in fullscreen */
+void menu_check(int id, int on);
+void menu_enable(int id, int on);
+int menu_poll(void);                                /* the next chosen item id, or 0 */
+void menu_open_path(const char *path);              /* opens a folder or file with the shell */
+void menu_relaunch(void);                           /* start this program again (used by Reset) */
+int menu_confirm(SDL_Window *win, const char *title, const char *text);   /* dark-free Yes/No box: 1 = yes */

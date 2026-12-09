@@ -1,16 +1,32 @@
-/* SDL3 front end: window, keyboard/mouse input, frame pacing around the dual-CPU machine. MIT licensed.
-   usage: dbz <extracted-dir> <rom.nds> [save-file]      (Tab = fast forward, F12 = screenshot, Esc = quit) */
+/* SDL3 front end: window with a dark menu bar, layouts, settings, input, frame pacing around the dual-CPU machine. MIT licensed.
+   usage: dbz [<extracted-dir> <rom.nds> [save-file]]     without arguments it uses the installed layout:
+   <game>/data (extracted files), the ROM from settings.ini or the first .nds in <game>/../rom, <game>/dbz.sav. */
 #include "machine.h"
+#include "menu.h"
+#include "settings.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+#define APP_TITLE "Dragon Ball Z - Attack of the Saiyans Enhanced"
+#define REPO_URL "https://github.com/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced"
+
+static SDL_Window *win; static SDL_Renderer *ren; static SDL_Texture *tex[2];
+static uint32_t fb[2][256 * 192];
+static char base[600], datadir[700], rompath[800], savepath[700];
+static int running = 1, paused, turbo, focused = 1, mouse;
+static const int sizes[6] = { 1, 2, 3, 4, 6, 8 };
+
+static void fail(const char *msg) { fprintf(stderr, "%s\n", msg); SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, APP_TITLE, msg, win); exit(2); }
 
 static size_t load(const char *dir, const char *name, uint8_t *dst, size_t max) {
-    char path[600]; snprintf(path, sizeof path, "%s/%s", dir, name);
-    FILE *f = fopen(path, "rb"); if (!f) { fprintf(stderr, "cannot open %s\n", path); exit(2); }
+    char path[800]; snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "rb"); if (!f) { char m[900]; snprintf(m, sizeof m, "Cannot open %s.\nRun the installer (Install.bat) to build the game from your ROM.", path); fail(m); }
     size_t n = fread(dst, 1, max, f); fclose(f); return n;
 }
+static int exists(const char *p) { SDL_PathInfo i; return SDL_GetPathInfo(p, &i); }
 
 static void run_frame(void) {
     for (int line = 0; line < 263; line++) {
@@ -22,81 +38,186 @@ static void run_frame(void) {
     }
 }
 
-static void poll_keys(void) {
-    const bool *k = SDL_GetKeyboardState(NULL);
-    uint16_t keys = 0, ext = 0;
-    if (k[SDL_SCANCODE_X]) keys |= 1 << 0;                      /* A */
-    if (k[SDL_SCANCODE_Z]) keys |= 1 << 1;                      /* B */
-    if (k[SDL_SCANCODE_BACKSPACE] || k[SDL_SCANCODE_RSHIFT]) keys |= 1 << 2;   /* Select */
-    if (k[SDL_SCANCODE_RETURN]) keys |= 1 << 3;                 /* Start */
-    if (k[SDL_SCANCODE_RIGHT]) keys |= 1 << 4;
-    if (k[SDL_SCANCODE_LEFT]) keys |= 1 << 5;
-    if (k[SDL_SCANCODE_UP]) keys |= 1 << 6;
-    if (k[SDL_SCANCODE_DOWN]) keys |= 1 << 7;
-    if (k[SDL_SCANCODE_W]) keys |= 1 << 8;                      /* R */
-    if (k[SDL_SCANCODE_Q]) keys |= 1 << 9;                      /* L */
-    if (k[SDL_SCANCODE_S]) ext |= 1 << 0;                       /* X */
-    if (k[SDL_SCANCODE_A]) ext |= 1 << 1;                       /* Y */
-    host_keys = keys; host_ext = ext;
+/* ---------------------------------------------------------------- layout ---- */
+static void layout_size(int *w, int *h) { if (g_set.layout == LAYOUT_SIDE) { *w = 512; *h = 192; } else { *w = 256; *h = 384; } }
+static void screen_rects(SDL_FRect *top, SDL_FRect *bot) {
+    SDL_FRect a = { 0, 0, 256, 192 }, b = g_set.layout == LAYOUT_SIDE ? (SDL_FRect){ 256, 0, 256, 192 } : (SDL_FRect){ 0, 192, 256, 192 };
+    if (g_set.swap_screens) { *top = b; *bot = a; } else { *top = a; *bot = b; }
+}
+static void apply_layout(int resize) {
+    int w, h; layout_size(&w, &h);
+    SDL_SetRenderLogicalPresentation(ren, w, h, g_set.integer_scaling ? SDL_LOGICAL_PRESENTATION_INTEGER_SCALE : SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    for (int i = 0; i < 2; i++) SDL_SetTextureScaleMode(tex[i], g_set.smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+    if (resize && !g_set.fullscreen) SDL_SetWindowSize(win, w * g_set.window_scale, h * g_set.window_scale);
+}
+
+static void sync_menu(void) {
+    menu_check(MI_PAUSE, paused); menu_check(MI_TURBO, turbo); menu_check(MI_MUTE, g_set.mute);
+    static const int vols[5] = { 100, 75, 50, 25, 0 };
+    for (int i = 0; i < 5; i++) menu_check(MI_VOL0 + i, g_set.volume == vols[i]);
+    menu_check(MI_CLASSIC, 1); menu_check(MI_RES1, 1); menu_check(MI_SMOOTH, g_set.smooth);
+    menu_check(MI_STACKED, g_set.layout == LAYOUT_STACKED); menu_check(MI_SIDE, g_set.layout == LAYOUT_SIDE);
+    menu_check(MI_SWAP, g_set.swap_screens); menu_check(MI_INTEGER, g_set.integer_scaling); menu_check(MI_FULL, g_set.fullscreen);
+    for (int i = 0; i < 6; i++) menu_check(MI_SIZE1 + i, g_set.window_scale == sizes[i]);
+    menu_check(MI_FPS, g_set.show_fps); menu_check(MI_PAUSE_BG, g_set.pause_unfocused);
+}
+
+static void set_fullscreen(int on) {
+    g_set.fullscreen = on;
+    if (on) { menu_show(0); SDL_SetWindowFullscreen(win, true); }
+    else { SDL_SetWindowFullscreen(win, false); menu_show(1); apply_layout(1); }
+}
+
+static void screenshot(void) {
+    int w, h; layout_size(&w, &h);
+    uint32_t *buf = calloc((size_t)w * h, 4); SDL_FRect t, b; screen_rects(&t, &b);
+    for (int s = 0; s < 2; s++) { SDL_FRect r = s ? b : t; for (int y = 0; y < 192; y++) memcpy(buf + ((int)r.y + y) * w + (int)r.x, fb[s] + y * 256, 256 * 4); }
+    char dir[700], path[800]; snprintf(dir, sizeof dir, "%sscreenshots", base); SDL_CreateDirectory(dir);
+    time_t now = time(NULL); struct tm *tm = localtime(&now); char ts[40]; strftime(ts, sizeof ts, "%Y%m%d-%H%M%S", tm);
+    snprintf(path, sizeof path, "%s/dbz-%s.png", dir, ts);
+    SDL_Surface *s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_XRGB8888, buf, w * 4);
+    if (s) { SDL_SavePNG(s, path); SDL_DestroySurface(s); }
+    free(buf);
+}
+
+static void handle(int id) {
+    switch (id) {
+    case MI_PAUSE: paused = !paused; break;
+    case MI_TURBO: turbo = !turbo; break;
+    case MI_MUTE: g_set.mute = !g_set.mute; break;
+    case MI_RESET: if (menu_confirm(win, "Reset", "Restart the game? Anything that is not saved in the game is lost.")) { rt_eeprom_flush(); menu_relaunch(); running = 0; } break;
+    case MI_SHOT: screenshot(); break;
+    case MI_EXIT: running = 0; break;
+    case MI_OPEN_GAME: menu_open_path(base); break;
+    case MI_OPEN_SETTINGS: { char p[700]; snprintf(p, sizeof p, "%ssettings.ini", base); settings_save(); menu_open_path(p); break; }
+    case MI_WEBSITE: menu_open_path(REPO_URL); break;
+    case MI_CONTROLS: SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Controls", controls_describe(), win); break;
+    case MI_ABOUT: SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "About", APP_TITLE "\n\nA native PC version of the Nintendo DS game, recompiled from your own ROM.\nNo game files are included.\n\n" REPO_URL, win); break;
+    case MI_SMOOTH: g_set.smooth = !g_set.smooth; apply_layout(0); break;
+    case MI_STACKED: g_set.layout = LAYOUT_STACKED; apply_layout(1); break;
+    case MI_SIDE: g_set.layout = LAYOUT_SIDE; apply_layout(1); break;
+    case MI_SWAP: g_set.swap_screens = !g_set.swap_screens; break;
+    case MI_INTEGER: g_set.integer_scaling = !g_set.integer_scaling; apply_layout(0); break;
+    case MI_FULL: set_fullscreen(!g_set.fullscreen); break;
+    case MI_FPS: g_set.show_fps = !g_set.show_fps; break;
+    case MI_PAUSE_BG: g_set.pause_unfocused = !g_set.pause_unfocused; break;
+    default:
+        if (id >= MI_VOL0 && id < MI_VOL0 + 5) { static const int v[5] = { 100, 75, 50, 25, 0 }; g_set.volume = v[id - MI_VOL0]; g_set.mute = 0; }
+        else if (id >= MI_SIZE1 && id < MI_SIZE1 + 6) { g_set.window_scale = sizes[id - MI_SIZE1]; apply_layout(1); }
+        break;
+    }
+    sync_menu(); settings_save();
+}
+
+static uint16_t poll_keys(uint16_t *ext) {
+    const bool *k = SDL_GetKeyboardState(NULL); uint16_t keys = 0; *ext = 0;
+    for (int i = 0; i < K_X; i++) if (k[k_scancode[i]]) keys |= (uint16_t)(1 << i);
+    if (k[k_scancode[K_X]]) *ext |= 1; if (k[k_scancode[K_Y]]) *ext |= 2;
+    return keys;
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "usage: dbz <extracted-dir> <rom.nds> [save-file]\n"); return 2; }
-    const char *dir = argv[1];
-    load(dir, "arm9.bin", ram, 0x400000);
-    load(dir, "arm7.bin", ram + 0x380000, 0x80000);
-    load(dir, "header.bin", ram + 0x3FFE00, 0x200);
+    const char *bp = SDL_GetBasePath(); snprintf(base, sizeof base, "%s", bp ? bp : "./");
+    settings_load(base); controls_load(base);
+    if (argc >= 3) { snprintf(datadir, sizeof datadir, "%s", argv[1]); snprintf(rompath, sizeof rompath, "%s", argv[2]); }
+    else {
+        snprintf(datadir, sizeof datadir, "%sdata", base);
+        if (!exists(datadir)) snprintf(datadir, sizeof datadir, "%s../extracted", base);            /* development tree: build\dbz.exe */
+        if (g_set.rom[0]) snprintf(rompath, sizeof rompath, "%s", g_set.rom);
+        else {
+            char dir[700]; snprintf(dir, sizeof dir, "%s../rom", base); int n = 0; char **f = SDL_GlobDirectory(dir, "*.nds", SDL_GLOB_CASEINSENSITIVE, &n);
+            if (f && n > 0) snprintf(rompath, sizeof rompath, "%s/%s", dir, f[0]); else rompath[0] = 0;
+            SDL_free(f);
+        }
+    }
+    snprintf(savepath, sizeof savepath, "%s", argc > 3 ? argv[3] : "");
+    if (!savepath[0]) snprintf(savepath, sizeof savepath, "%sdbz.sav", base);
+    if (!rompath[0] || !exists(rompath)) fail("No ROM found.\nPut your Dragon Ball Z - Attack of the Saiyans (EU) .nds file into the rom folder, or run the installer.");
+
+    load(datadir, "arm9.bin", ram, 0x400000);
+    load(datadir, "arm7.bin", ram + 0x380000, 0x80000);
+    load(datadir, "header.bin", ram + 0x3FFE00, 0x200);
     uint32_t chip = 0x00000FC2; memcpy(ram + 0x3FF800, &chip, 4); memcpy(ram + 0x3FFC00, &chip, 4);
     uint16_t boot = 1; memcpy(ram + 0x3FFC40, &boot, 2);
-    FILE *rom = fopen(argv[2], "rb"); if (!rom) { perror("rom"); return 2; }
+    FILE *rom = fopen(rompath, "rb"); if (!rom) fail("The ROM file cannot be opened.");
     rt_card_set_rom(rom);
     wramcnt = 3;
-    rt_eeprom_init(argc > 3 ? argv[3] : "saves/dbz.sav");
+    rt_eeprom_init(savepath);
     arm9_init(); arm7_init();
 
     if (!SDL_Init(SDL_INIT_VIDEO)) { fprintf(stderr, "SDL_Init: %s\n", SDL_GetError()); return 3; }
-    SDL_Window *win = SDL_CreateWindow("Dragon Ball Z - Attack of the Saiyans Enhanced", 512, 768, SDL_WINDOW_RESIZABLE);
-    SDL_Renderer *ren = win ? SDL_CreateRenderer(win, NULL) : NULL;
+    int lw, lh; layout_size(&lw, &lh);
+    win = SDL_CreateWindow(APP_TITLE, lw * g_set.window_scale, lh * g_set.window_scale, SDL_WINDOW_RESIZABLE);
+    ren = win ? SDL_CreateRenderer(win, NULL) : NULL;
     if (!ren) { fprintf(stderr, "window/renderer: %s\n", SDL_GetError()); return 3; }
-    SDL_SetRenderLogicalPresentation(ren, 256, 384, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-    SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 256, 384);
-    SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
-    static uint32_t fb[256 * 384];
+    menu_init(win);
+    for (int i = 0; i < 2; i++) tex[i] = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 256, 192);
+    apply_layout(1); sync_menu();
+    if (g_set.fullscreen) set_fullscreen(1);
 
     const Uint64 frame_ns = 1000000000ull * 263 * 355 * 6 / 33513982ull;   /* 59.8261 Hz: 263 lines x 355 dots x 6 cycles at 33.514 MHz */
     Uint64 next = SDL_GetTicksNS(), fps_t = next; unsigned fps_n = 0;
-    int running = 1, mouse = 0; Uint64 t_emu = 0, t_ren = 0;
     while (running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
-            if (ev.type == SDL_EVENT_QUIT || (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_ESCAPE)) running = 0;
-            if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.scancode == SDL_SCANCODE_F12) {
-                extern void rt_dump_screens(const char *); rt_dump_screens("shot");
-            }
-            if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP || ev.type == SDL_EVENT_MOUSE_MOTION) {
+            switch (ev.type) {
+            case SDL_EVENT_QUIT: running = 0; break;
+            case SDL_EVENT_WINDOW_FOCUS_LOST: focused = 0; break;
+            case SDL_EVENT_WINDOW_FOCUS_GAINED: focused = 1; break;
+            case SDL_EVENT_KEY_DOWN:
+                if (ev.key.repeat) break;
+                switch (ev.key.scancode) {
+                case SDL_SCANCODE_P: handle(MI_PAUSE); break;
+                case SDL_SCANCODE_TAB: handle(MI_TURBO); break;
+                case SDL_SCANCODE_M: handle(MI_MUTE); break;
+                case SDL_SCANCODE_F1: handle(MI_CONTROLS); break;
+                case SDL_SCANCODE_F2: handle(g_set.layout == LAYOUT_STACKED ? MI_SIDE : MI_STACKED); break;
+                case SDL_SCANCODE_F3: { int i = 0; while (i < 5 && sizes[i] != g_set.window_scale) i++; handle(MI_SIZE1 + (i + 1) % 6); break; }
+                case SDL_SCANCODE_F9: handle(MI_SWAP); break;
+                case SDL_SCANCODE_F11: handle(MI_FULL); break;
+                case SDL_SCANCODE_F12: handle(MI_SHOT); break;
+                case SDL_SCANCODE_ESCAPE: if (g_set.fullscreen) handle(MI_FULL); break;
+                case SDL_SCANCODE_R: if (ev.key.mod & SDL_KMOD_CTRL) handle(MI_RESET); break;
+                default: break;
+                }
+                break;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: case SDL_EVENT_MOUSE_MOTION: {
                 SDL_ConvertEventToRenderCoordinates(ren, &ev);
                 float x = ev.type == SDL_EVENT_MOUSE_MOTION ? ev.motion.x : ev.button.x, y = ev.type == SDL_EVENT_MOUSE_MOTION ? ev.motion.y : ev.button.y;
-                if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT) mouse = 1;
+                SDL_FRect t, b; screen_rects(&t, &b);
+                if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) mouse = 1;
                 if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP && ev.button.button == SDL_BUTTON_LEFT) mouse = 0;
-                int tx = (int)x, ty = (int)y - 192;
+                int tx = (int)(x - b.x), ty = (int)(y - b.y);
                 if (tx < 0) tx = 0; if (tx > 255) tx = 255; if (ty < 0) ty = 0; if (ty > 191) ty = 191;
                 touch_x = tx; touch_y = ty;
+                break; }
+            default: break;
             }
         }
-        touch_down = mouse;
-        poll_keys();
-        Uint64 t0 = SDL_GetTicksNS(); run_frame(); Uint64 t1 = SDL_GetTicksNS();
-        rt_render_screens(fb, fb + 256 * 192); Uint64 t2 = SDL_GetTicksNS(); t_emu += t1 - t0; t_ren += t2 - t1;
-        SDL_UpdateTexture(tex, NULL, fb, 256 * 4);
-        SDL_RenderClear(ren);
-        SDL_RenderTexture(ren, tex, NULL, NULL);
+        for (int id; (id = menu_poll()); ) handle(id);
+        if (!running) break;
+        int idle = paused || (g_set.pause_unfocused && !focused);
+        touch_down = mouse && !idle;
+        if (!idle) {
+            uint16_t ext; host_keys = poll_keys(&ext); host_ext = ext;
+            run_frame();
+        }
+        rt_render_screens(fb[0], fb[1]);
+        for (int i = 0; i < 2; i++) SDL_UpdateTexture(tex[i], NULL, fb[i], 256 * 4);
+        SDL_SetRenderDrawColor(ren, 22, 22, 25, 255); SDL_RenderClear(ren);
+        SDL_FRect t, b; screen_rects(&t, &b);
+        SDL_RenderTexture(ren, tex[0], NULL, &t); SDL_RenderTexture(ren, tex[1], NULL, &b);
         SDL_RenderPresent(ren);
-        if (SDL_GetKeyboardState(NULL)[SDL_SCANCODE_TAB]) next = SDL_GetTicksNS();      /* fast forward: no pacing */
+        if (turbo && !idle) next = SDL_GetTicksNS();                                  /* fast forward: no pacing */
         else { next += frame_ns; Uint64 now = SDL_GetTicksNS(); if (next > now) SDL_DelayPrecise(next - now); else if (now - next > 4 * frame_ns) next = now; }
         fps_n++;
-        if (SDL_GetTicksNS() - fps_t >= 1000000000ull) { char t[128]; snprintf(t, sizeof t, "Dragon Ball Z - Attack of the Saiyans Enhanced  [%u fps]", fps_n); SDL_SetWindowTitle(win, t); if (getenv("DBZ_PROF")) fprintf(stderr, "emu %.1f ms/frame, render %.1f ms/frame\n", t_emu / 1e6 / fps_n, t_ren / 1e6 / fps_n); t_emu = t_ren = 0; fps_n = 0; fps_t = SDL_GetTicksNS(); }
+        if (SDL_GetTicksNS() - fps_t >= 1000000000ull) {
+            char tt[160]; if (g_set.show_fps) snprintf(tt, sizeof tt, APP_TITLE "  [%u fps%s]", fps_n, turbo ? ", fast forward" : ""); else snprintf(tt, sizeof tt, "%s", APP_TITLE);
+            if (paused) strncat(tt, " - paused", sizeof tt - strlen(tt) - 1);
+            SDL_SetWindowTitle(win, tt); fps_n = 0; fps_t = SDL_GetTicksNS();
+        }
     }
-    rt_eeprom_flush();
+    settings_save(); rt_eeprom_flush();
     SDL_Quit();
     return 0;
 }

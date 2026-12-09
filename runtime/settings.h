@@ -1,0 +1,30 @@
+/* settings.ini / controls.ini: plain text files next to the game, written whenever something changes. MIT licensed. */
+#pragma once
+#include <stdint.h>
+
+enum { LAYOUT_STACKED, LAYOUT_SIDE, LAYOUT_COUNT };
+
+typedef struct {
+    int layout;                 /* LAYOUT_* (F2) */
+    int window_scale;           /* 1..8 times the DS screens (F3) */
+    int integer_scaling;        /* only whole-number zoom steps */
+    int smooth;                 /* linear filtering instead of crisp pixels */
+    int fullscreen;             /* F11 */
+    int swap_screens;           /* F9 */
+    int volume;                 /* 0..100 (no audio yet) */
+    int mute;
+    int show_fps;
+    int pause_unfocused;        /* pause while the window is in the background */
+    char rom[520];              /* optional: path of the ROM, otherwise the first .nds in ../rom */
+} Settings;
+extern Settings g_set;
+
+void settings_load(const char *dir);        /* defaults, then <dir>/settings.ini */
+void settings_save(void);
+
+/* ---- controls ---- */
+enum { K_A, K_B, K_SELECT, K_START, K_RIGHT, K_LEFT, K_UP, K_DOWN, K_R, K_L, K_X, K_Y, K_COUNT };
+extern const char *const k_names[K_COUNT];  /* "A", "B", ... */
+extern int k_scancode[K_COUNT];             /* SDL scancode per DS button */
+void controls_load(const char *dir);        /* defaults, then <dir>/controls.ini */
+const char *controls_describe(void);        /* multi-line text for the Controls box */
