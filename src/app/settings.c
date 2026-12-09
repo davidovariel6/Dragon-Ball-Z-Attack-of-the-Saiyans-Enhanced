@@ -66,30 +66,39 @@ const char *const k_names[K_COUNT] = { "A", "B", "Select", "Start", "Right", "Le
 static const SDL_Scancode k_default[K_COUNT] = { SDL_SCANCODE_X, SDL_SCANCODE_Z, SDL_SCANCODE_RSHIFT, SDL_SCANCODE_RETURN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_LEFT,
                                                  SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_W, SDL_SCANCODE_Q, SDL_SCANCODE_S, SDL_SCANCODE_A };
 int k_scancode[K_COUNT];
+/* gamepad defaults follow the DS layout: the DS A button is the right face button (east), B the bottom one (south) */
+static const SDL_GamepadButton pad_default[K_COUNT] = { SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_BACK, SDL_GAMEPAD_BUTTON_START,
+    SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+    SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_WEST };
+int k_pad[K_COUNT];
+
+void controls_reset(int i) { k_scancode[i] = k_default[i]; k_pad[i] = pad_default[i]; }
+
+void controls_save(void) {
+    if (!ctl_path[0]) return;
+    FILE *f = fopen(ctl_path, "w"); if (!f) return;
+    fprintf(f, "# Controls (edit here or in the game: Game > Controls... / F1).\n# DS button = keyboard key (SDL names: Return, Right Shift, Left, Q, ...). Mouse = touch screen.\n");
+    fprintf(f, "# pad_<button> = gamepad button (SDL names: south, east, west, north, back, start, dpad_up, leftshoulder, ...) or none.\n");
+    for (int i = 0; i < K_COUNT; i++) fprintf(f, "%s = %s\n", k_names[i], SDL_GetScancodeName((SDL_Scancode)k_scancode[i]));
+    for (int i = 0; i < K_COUNT; i++) fprintf(f, "pad_%s = %s\n", k_names[i], k_pad[i] < 0 ? "none" : SDL_GetGamepadStringForButton((SDL_GamepadButton)k_pad[i]));
+    fclose(f);
+}
 
 void controls_load(const char *dir) {
-    for (int i = 0; i < K_COUNT; i++) k_scancode[i] = k_default[i];
+    for (int i = 0; i < K_COUNT; i++) controls_reset(i);
     snprintf(ctl_path, sizeof ctl_path, "%s/controls.ini", dir);
     FILE *f = fopen(ctl_path, "r");
-    if (!f) {                                                    /* write the defaults so they can be edited */
-        f = fopen(ctl_path, "w"); if (!f) return;
-        fprintf(f, "# Keyboard controls: DS button = key name (as in SDL: Return, Right Shift, Left, Q, ...). Mouse = touch screen.\n");
-        for (int i = 0; i < K_COUNT; i++) fprintf(f, "%s = %s\n", k_names[i], SDL_GetScancodeName(k_default[i]));
-        fclose(f); return;
-    }
+    if (!f) { controls_save(); return; }                          /* write the defaults so they can be edited */
     char line[300];
     while (fgets(line, sizeof line, f)) {
         char *t = trim(line); if (!*t || *t == '#') continue;
         char *eq = strchr(t, '='); if (!eq) continue; *eq = 0; char *k = trim(t), *v = trim(eq + 1);
-        for (int i = 0; i < K_COUNT; i++) if (!SDL_strcasecmp(k, k_names[i])) { SDL_Scancode sc = SDL_GetScancodeFromName(v); if (sc != SDL_SCANCODE_UNKNOWN) k_scancode[i] = sc; }
+        int pad = !SDL_strncasecmp(k, "pad_", 4); if (pad) k += 4;
+        for (int i = 0; i < K_COUNT; i++) if (!SDL_strcasecmp(k, k_names[i])) {
+            if (pad) { if (!SDL_strcasecmp(v, "none")) k_pad[i] = -1; else { SDL_GamepadButton b = SDL_GetGamepadButtonFromString(v); if (b != SDL_GAMEPAD_BUTTON_INVALID) k_pad[i] = b; } }
+            else { SDL_Scancode sc = SDL_GetScancodeFromName(v); if (sc != SDL_SCANCODE_UNKNOWN) k_scancode[i] = sc; }
+        }
     }
     fclose(f);
-}
-
-const char *controls_describe(void) {
-    static char buf[1400]; int n = 0;
-    n += snprintf(buf + n, sizeof buf - n, "DS buttons (edit controls.ini to change):\n\n");
-    for (int i = 0; i < K_COUNT; i++) n += snprintf(buf + n, sizeof buf - n, "  %-7s %s\n", k_names[i], SDL_GetScancodeName((SDL_Scancode)k_scancode[i]));
-    n += snprintf(buf + n, sizeof buf - n, "\nMouse (left button): touch screen\n\nP pause   Tab fast forward   F2 layout   F3 window size\nF9 swap screens   F11 fullscreen   F12 screenshot   Ctrl+R reset");
-    return buf;
+    controls_save();                                              /* adds the gamepad lines to an older file */
 }

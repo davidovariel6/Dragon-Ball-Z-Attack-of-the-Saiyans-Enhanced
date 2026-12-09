@@ -4,9 +4,9 @@
 
 **Where DBZ Attack of the Saiyans Enhanced stands and what comes next.**
 
-![Done](https://img.shields.io/badge/done-8-2f855a?style=flat-square)
+![Done](https://img.shields.io/badge/done-9-2f855a?style=flat-square)
 ![In progress](https://img.shields.io/badge/in%20progress-2-b7791f?style=flat-square)
-![Planned](https://img.shields.io/badge/planned-9-4a5568?style=flat-square)
+![Planned](https://img.shields.io/badge/planned-8-4a5568?style=flat-square)
 
 *Last updated: 2026-12-09*
 
@@ -26,7 +26,7 @@
 | 6 | Playing through the game (intro, house, island, save point) | 🔶 In progress |
 | 7 | USA ROM support | ⬜ Planned |
 | 8 | Cheats from `usrcheat.dat` | ⬜ Planned |
-| 9 | Gamepad + controls editor | ⬜ Planned |
+| 9 | Gamepad + controls editor | ✅ Done |
 | 10 | Enhanced mode (hi-res 3D) | ⬜ Planned |
 | 11 | Widescreen | ⬜ Planned |
 | 12 | Save slots, bug report, update check | ⬜ Planned |
@@ -40,6 +40,8 @@
 - **Save file.** The game's 64 KiB EEPROM is saved every 2 seconds and on exit. *Game > Export save file...* / *Import save file...* (accepts `.sav` and DeSmuME `.dsv`; the old save is kept as `.bak`). Verified: a save point writes the EEPROM, and an imported save makes *Continue* available on the title screen.
 - **Icon.** The game's own DS title icon (read from the ROM banner by ndsx) is embedded in `dbz.exe` and used for the window and the shortcuts.
 - **2D effects.** Master brightness (fades) and alpha / brighten / darken blending.
+
+- **Gamepad and controls editor.** Any SDL3 gamepad works (hot-plug), the left stick acts as the D-pad, defaults follow the DS layout (east = A, south = B). *Game > Controls...* (F1) opens an in-window editor: pick a button, press a key or gamepad button; saved to `controls.ini` (`pad_<button>` lines, older files are upgraded).
 
 ## In progress
 
@@ -60,9 +62,6 @@ A USA ROM is present locally. Make `ndsx`, `armlift` and `installer/prepare.ps1`
 ### 8. Cheats from `usrcheat.dat`
 Like the DQIX Enhanced AR project: parse `usrcheat.dat` (R4 / Action Replay format, per game code), live cheats applied every frame to ARM9 memory, a *Cheats* window with folders and per-cheat toggles, search, the enabled set remembered in `settings.ini`, import / update of `usrcheat.dat` from the menu. (A `usrcheat.dat` is already in the project folder, git-ignored.)
 
-### 9. Gamepad and controls editor
-Gamepad input (SDL3), menu *Controls...* to rebind keys and buttons.
-
 ### 10. Enhanced mode
 Render the 3D at 2x to 8x on the GPU (OpenGL / SDL GPU), smooth textures, HD text.
 
@@ -77,7 +76,7 @@ Version stamp, ROM hash check, rebuild / update flow, Linux and Steam Deck.
 
 ## Not verified yet
 - Export / Import save dialogs (the code behind them is tested; the native dialogs were not opened).
-- Gamepad (not implemented), folder picker in the wizard, *Reset* menu item.
+- Controls editor drawing and rebinding by eye, and a real gamepad (code builds, `controls.ini` round trip checked), folder picker in the wizard, *Reset* menu item.
 - The wizard on a PC without the build tools (winget installs).
 - Audio by ear.
 

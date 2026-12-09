@@ -26,5 +26,7 @@ void settings_save(void);
 enum { K_A, K_B, K_SELECT, K_START, K_RIGHT, K_LEFT, K_UP, K_DOWN, K_R, K_L, K_X, K_Y, K_COUNT };
 extern const char *const k_names[K_COUNT];  /* "A", "B", ... */
 extern int k_scancode[K_COUNT];             /* SDL scancode per DS button */
+extern int k_pad[K_COUNT];                  /* SDL_GamepadButton per DS button, -1 = none */
 void controls_load(const char *dir);        /* defaults, then <dir>/controls.ini */
-const char *controls_describe(void);        /* multi-line text for the Controls box */
+void controls_save(void);                   /* writes controls.ini (the Controls editor calls this) */
+void controls_reset(int i);                 /* back to the default key and pad button of DS button i */

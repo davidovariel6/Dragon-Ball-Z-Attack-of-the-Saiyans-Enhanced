@@ -18,6 +18,8 @@ static SDL_Window *win; static SDL_Renderer *ren; static SDL_Texture *tex[2];
 static uint32_t fb[2][256 * 192];
 static char base[600], datadir[700], rompath[800], savepath[700];
 static int running = 1, paused, turbo, focused = 1, mouse;
+static SDL_Gamepad *pad;
+static int ed_open, ed_row, ed_col, ed_wait;                 /* Controls editor: open, selected row, column (0 key / 1 pad), waiting for a press */
 static const int sizes[6] = { 1, 2, 3, 4, 6, 8 };
 
 static void fail(const char *msg) { fprintf(stderr, "%s\n", msg); SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, APP_TITLE, msg, win); exit(2); }
@@ -115,7 +117,7 @@ static void handle(int id) {
     case MI_OPEN_GAME: menu_open_path(base); break;
     case MI_OPEN_SETTINGS: { char p[700]; snprintf(p, sizeof p, "%ssettings.ini", base); settings_save(); menu_open_path(p); break; }
     case MI_WEBSITE: menu_open_path(REPO_URL); break;
-    case MI_CONTROLS: SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Controls", controls_describe(), win); break;
+    case MI_CONTROLS: ed_open = !ed_open; ed_wait = 0; if (!ed_open) controls_save(); break;
     case MI_ABOUT: SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "About", APP_TITLE "\n\nA native PC version of the Nintendo DS game, recompiled from your own ROM.\nNo game files are included.\n\n" REPO_URL, win); break;
     case MI_SMOOTH: g_set.smooth = !g_set.smooth; apply_layout(0); break;
     case MI_STACKED: g_set.layout = LAYOUT_STACKED; apply_layout(1); break;
@@ -135,9 +137,68 @@ static void handle(int id) {
 
 static uint16_t poll_keys(uint16_t *ext) {
     const bool *k = SDL_GetKeyboardState(NULL); uint16_t keys = 0; *ext = 0;
-    for (int i = 0; i < K_X; i++) if (k[k_scancode[i]]) keys |= (uint16_t)(1 << i);
-    if (k[k_scancode[K_X]]) *ext |= 1; if (k[k_scancode[K_Y]]) *ext |= 2;
+    int down[K_COUNT];
+    for (int i = 0; i < K_COUNT; i++) down[i] = k[k_scancode[i]] || (pad && k_pad[i] >= 0 && SDL_GetGamepadButton(pad, (SDL_GamepadButton)k_pad[i]));
+    if (pad) {                                                   /* the left stick works as the D-pad */
+        int ax = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), ay = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+        if (ax > 16000) down[K_RIGHT] = 1; if (ax < -16000) down[K_LEFT] = 1; if (ay > 16000) down[K_DOWN] = 1; if (ay < -16000) down[K_UP] = 1;
+    }
+    for (int i = 0; i < K_X; i++) if (down[i]) keys |= (uint16_t)(1 << i);
+    if (down[K_X]) *ext |= 1; if (down[K_Y]) *ext |= 2;
     return keys;
+}
+
+/* ------------------------------------------------------------ controls editor ---- */
+static void ed_apply(int pad_button, SDL_Scancode sc) {
+    if (ed_col == 0) k_scancode[ed_row] = sc; else k_pad[ed_row] = pad_button;
+    ed_wait = 0; controls_save();
+}
+static void ed_key(SDL_Scancode sc) {
+    if (ed_wait) { if (sc == SDL_SCANCODE_ESCAPE) ed_wait = 0; else if (ed_col == 0) ed_apply(0, sc); return; }
+    switch (sc) {
+    case SDL_SCANCODE_UP: ed_row = (ed_row + K_COUNT - 1) % K_COUNT; break;
+    case SDL_SCANCODE_DOWN: ed_row = (ed_row + 1) % K_COUNT; break;
+    case SDL_SCANCODE_LEFT: case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_TAB: ed_col = !ed_col; break;
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_SPACE: ed_wait = 1; break;
+    case SDL_SCANCODE_DELETE: case SDL_SCANCODE_BACKSPACE: if (ed_col) { k_pad[ed_row] = -1; controls_save(); } break;
+    case SDL_SCANCODE_R: controls_reset(ed_row); controls_save(); break;
+    case SDL_SCANCODE_ESCAPE: case SDL_SCANCODE_F1: ed_open = 0; controls_save(); break;
+    default: break;
+    }
+}
+static void ed_pad(int b) {
+    if (ed_wait) { if (ed_col == 1) ed_apply(b, SDL_SCANCODE_UNKNOWN); return; }
+    switch (b) {
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: ed_key(SDL_SCANCODE_UP); break;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: ed_key(SDL_SCANCODE_DOWN); break;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: ed_key(SDL_SCANCODE_TAB); break;
+    case SDL_GAMEPAD_BUTTON_SOUTH: ed_key(SDL_SCANCODE_RETURN); break;
+    case SDL_GAMEPAD_BUTTON_EAST: ed_key(SDL_SCANCODE_ESCAPE); break;
+    default: break;
+    }
+}
+static void ed_draw(void) {
+    int w, h; layout_size(&w, &h);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 14, 14, 18, 235);
+    SDL_FRect all = { 0, 0, (float)w, (float)h }; SDL_RenderFillRect(ren, &all);
+    float x0 = w > 256 ? (w - 256) / 2.0f : 0, y = 8;
+    SDL_SetRenderDrawColor(ren, 255, 255, 255, 255); SDL_RenderDebugText(ren, x0 + 8, y, "CONTROLS"); y += 14;
+    SDL_SetRenderDrawColor(ren, 140, 140, 150, 255); SDL_RenderDebugText(ren, x0 + 8, y, "button  keyboard     gamepad"); y += 12;
+    for (int i = 0; i < K_COUNT; i++, y += 11) {
+        if (i == ed_row) { SDL_SetRenderDrawColor(ren, 40, 60, 110, 255); SDL_FRect r = { x0 + 4, y - 2, 248, 11 }; SDL_RenderFillRect(ren, &r); }
+        SDL_SetRenderDrawColor(ren, 235, 235, 235, 255); SDL_RenderDebugText(ren, x0 + 8, y, k_names[i]);
+        for (int c = 0; c < 2; c++) {
+            const char *t = c == 0 ? SDL_GetScancodeName((SDL_Scancode)k_scancode[i]) : k_pad[i] < 0 ? "-" : SDL_GetGamepadStringForButton((SDL_GamepadButton)k_pad[i]);
+            if (i == ed_row && c == ed_col) { t = ed_wait ? "press..." : t; SDL_SetRenderDrawColor(ren, 255, 210, 80, 255); } else SDL_SetRenderDrawColor(ren, 190, 190, 200, 255);
+            char b[24]; snprintf(b, sizeof b, "%.12s", t); SDL_RenderDebugText(ren, x0 + (c ? 160.0f : 64.0f), y, b);
+        }
+    }
+    y += 6; SDL_SetRenderDrawColor(ren, 140, 140, 150, 255);
+    SDL_RenderDebugText(ren, x0 + 8, y, "Up/Down row  Left/Right column"); y += 10;
+    SDL_RenderDebugText(ren, x0 + 8, y, "Enter: change, then press a"); y += 10;
+    SDL_RenderDebugText(ren, x0 + 8, y, "key or pad button. Esc cancels"); y += 10;
+    SDL_RenderDebugText(ren, x0 + 8, y, "R reset row  Del clear pad"); y += 10;
+    SDL_RenderDebugText(ren, x0 + 8, y, "F1 / Esc: close");
 }
 
 int main(int argc, char **argv) {
@@ -169,7 +230,7 @@ int main(int argc, char **argv) {
     rt_eeprom_init(savepath);
     arm9_init(); arm7_init();
 
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) { fprintf(stderr, "SDL_Init: %s\n", SDL_GetError()); return 3; }
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) { fprintf(stderr, "SDL_Init: %s\n", SDL_GetError()); return 3; }
     int lw, lh; layout_size(&lw, &lh);
     win = SDL_CreateWindow(APP_TITLE, lw * g_set.window_scale, lh * g_set.window_scale, SDL_WINDOW_RESIZABLE);
     ren = win ? SDL_CreateRenderer(win, NULL) : NULL;
@@ -190,8 +251,12 @@ int main(int argc, char **argv) {
             case SDL_EVENT_QUIT: running = 0; break;
             case SDL_EVENT_WINDOW_FOCUS_LOST: focused = 0; break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED: focused = 1; break;
+            case SDL_EVENT_GAMEPAD_ADDED: if (!pad) pad = SDL_OpenGamepad(ev.gdevice.which); break;
+            case SDL_EVENT_GAMEPAD_REMOVED: if (pad && SDL_GetGamepadID(pad) == ev.gdevice.which) { SDL_CloseGamepad(pad); pad = NULL; } break;
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN: if (ed_open) ed_pad(ev.gbutton.button); break;
             case SDL_EVENT_KEY_DOWN:
-                if (ev.key.repeat) break;
+                if (ev.key.repeat && !(ed_open && !ed_wait)) break;
+                if (ed_open) { ed_key(ev.key.scancode); break; }
                 switch (ev.key.scancode) {
                 case SDL_SCANCODE_P: handle(MI_PAUSE); break;
                 case SDL_SCANCODE_TAB: handle(MI_TURBO); break;
@@ -211,7 +276,7 @@ int main(int argc, char **argv) {
                 SDL_ConvertEventToRenderCoordinates(ren, &ev);
                 float x = ev.type == SDL_EVENT_MOUSE_MOTION ? ev.motion.x : ev.button.x, y = ev.type == SDL_EVENT_MOUSE_MOTION ? ev.motion.y : ev.button.y;
                 SDL_FRect t, b; screen_rects(&t, &b);
-                if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) mouse = 1;
+                if (!ed_open && ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) mouse = 1;
                 if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP && ev.button.button == SDL_BUTTON_LEFT) mouse = 0;
                 int tx = (int)(x - b.x), ty = (int)(y - b.y);
                 if (tx < 0) tx = 0; if (tx > 255) tx = 255; if (ty < 0) ty = 0; if (ty > 191) ty = 191;
@@ -222,7 +287,7 @@ int main(int argc, char **argv) {
         }
         for (int id; (id = menu_poll()); ) handle(id);
         if (!running) break;
-        int idle = paused || (g_set.pause_unfocused && !focused);
+        int idle = paused || ed_open || (g_set.pause_unfocused && !focused);
         touch_down = mouse && !idle;
         if (!idle) {
             uint16_t ext; host_keys = poll_keys(&ext); host_ext = ext;
@@ -235,6 +300,7 @@ int main(int argc, char **argv) {
         SDL_SetRenderDrawColor(ren, 22, 22, 25, 255); SDL_RenderClear(ren);
         SDL_FRect t, b; screen_rects(&t, &b);
         SDL_RenderTexture(ren, tex[0], NULL, &t); SDL_RenderTexture(ren, tex[1], NULL, &b);
+        if (ed_open) ed_draw();
         SDL_RenderPresent(ren);
         if (turbo && !idle) next = SDL_GetTicksNS();                                  /* fast forward: no pacing */
         else { next += frame_ns; Uint64 now = SDL_GetTicksNS(); if (next > now) SDL_DelayPrecise(next - now); else if (now - next > 4 * frame_ns) next = now; }
