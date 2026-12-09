@@ -47,8 +47,17 @@ static void run_frame(void) {
 }
 
 /* ---------------------------------------------------------------- layout ---- */
-static void layout_size(int *w, int *h) { if (g_set.layout == LAYOUT_SIDE) { *w = 512; *h = 192; } else { *w = 256; *h = 384; } }
+static void layout_size(int *w, int *h) { if (g_set.layout == LAYOUT_SIDE) { *w = 512; *h = 192; } else if (g_set.layout == LAYOUT_WIDE) { *w = 512; *h = 288; } else { *w = 256; *h = 384; } }
+static Uint64 last_mouse_ns;                                   /* for the dynamic widescreen: the small screen fades out when the mouse rests */
+static int small_screen = -1;                                  /* widescreen: 0 = the top DS screen is the small one, 1 = the bottom (touch) screen, -1 = not widescreen */
 static void screen_rects(SDL_FRect *top, SDL_FRect *bot) {
+    small_screen = -1;
+    if (g_set.layout == LAYOUT_WIDE) {                          /* the big screen in the middle (4:3 in 16:9), the other one small in a corner of the window */
+        SDL_FRect big = { 64, 0, 384, 288 }; float sw = 384.0f * g_set.wide_size / 100.0f, sh = sw * 0.75f, m = 4;
+        SDL_FRect sm = { (g_set.wide_corner & 1) ? 512 - sw - m : m, (g_set.wide_corner & 2) ? m : 288 - sh - m, sw, sh };
+        if (g_set.swap_screens) { *top = sm; *bot = big; small_screen = 0; } else { *top = big; *bot = sm; small_screen = 1; }
+        return;
+    }
     SDL_FRect a = { 0, 0, 256, 192 }, b = g_set.layout == LAYOUT_SIDE ? (SDL_FRect){ 256, 0, 256, 192 } : (SDL_FRect){ 0, 192, 256, 192 };
     if (g_set.swap_screens) { *top = b; *bot = a; } else { *top = a; *bot = b; }
 }
@@ -64,7 +73,10 @@ static void sync_menu(void) {
     static const int vols[5] = { 100, 75, 50, 25, 0 };
     for (int i = 0; i < 5; i++) menu_check(MI_VOL0 + i, g_set.volume == vols[i]);
     menu_check(MI_CLASSIC, 1); menu_check(MI_RES1, 1); menu_check(MI_SMOOTH, g_set.smooth);
-    menu_check(MI_STACKED, g_set.layout == LAYOUT_STACKED); menu_check(MI_SIDE, g_set.layout == LAYOUT_SIDE);
+    menu_check(MI_STACKED, g_set.layout == LAYOUT_STACKED); menu_check(MI_SIDE, g_set.layout == LAYOUT_SIDE); menu_check(MI_WIDE, g_set.layout == LAYOUT_WIDE);
+    for (int i = 0; i < 4; i++) { menu_check(MI_WCORNER + i, g_set.wide_corner == i); static const int o[4] = { 100, 75, 50, 25 }; menu_check(MI_WOP + i, g_set.wide_opacity == o[i]); }
+    for (int i = 0; i < 3; i++) { static const int z[3] = { 25, 33, 50 }; menu_check(MI_WSIZE + i, g_set.wide_size == z[i]); }
+    menu_check(MI_WAUTO, g_set.wide_autohide);
     menu_check(MI_SWAP, g_set.swap_screens); menu_check(MI_INTEGER, g_set.integer_scaling); menu_check(MI_FULL, g_set.fullscreen);
     for (int i = 0; i < 6; i++) menu_check(MI_SIZE1 + i, g_set.window_scale == sizes[i]);
     for (int i = 0; i < 5; i++) menu_check(MI_SLOT1 + i, g_set.save_slot == i + 1);
@@ -80,7 +92,8 @@ static void set_fullscreen(int on) {
 static void screenshot_to(const char *path) {
     int w, h; layout_size(&w, &h);
     uint32_t *buf = calloc((size_t)w * h, 4); SDL_FRect t, b; screen_rects(&t, &b);
-    for (int s = 0; s < 2; s++) { SDL_FRect r = s ? b : t; for (int y = 0; y < 192; y++) memcpy(buf + ((int)r.y + y) * w + (int)r.x, fb[s] + y * 256, 256 * 4); }
+    for (int s = 0; s < 2; s++) { SDL_FRect r = s ? b : t; int rw = (int)r.w, rh = (int)r.h;
+        for (int y = 0; y < rh; y++) for (int x = 0; x < rw; x++) { int dx = (int)r.x + x, dy = (int)r.y + y; if (dx >= 0 && dx < w && dy >= 0 && dy < h) buf[dy * w + dx] = fb[s][(y * 192 / rh) * 256 + x * 256 / rw]; } }
     SDL_Surface *s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_XRGB8888, buf, w * 4);
     if (s) { SDL_SavePNG(s, path); SDL_DestroySurface(s); }
     free(buf);
@@ -216,12 +229,17 @@ static void handle(int id) {
     case MI_SMOOTH: g_set.smooth = !g_set.smooth; apply_layout(0); break;
     case MI_STACKED: g_set.layout = LAYOUT_STACKED; apply_layout(1); break;
     case MI_SIDE: g_set.layout = LAYOUT_SIDE; apply_layout(1); break;
+    case MI_WIDE: g_set.layout = LAYOUT_WIDE; apply_layout(1); break;
+    case MI_WAUTO: g_set.wide_autohide = !g_set.wide_autohide; break;
     case MI_SWAP: g_set.swap_screens = !g_set.swap_screens; break;
     case MI_INTEGER: g_set.integer_scaling = !g_set.integer_scaling; apply_layout(0); break;
     case MI_FULL: set_fullscreen(!g_set.fullscreen); break;
     case MI_FPS: g_set.show_fps = !g_set.show_fps; break;
     case MI_PAUSE_BG: g_set.pause_unfocused = !g_set.pause_unfocused; break;
     default:
+        if (id >= MI_WCORNER && id < MI_WCORNER + 4) { g_set.wide_corner = id - MI_WCORNER; break; }
+        if (id >= MI_WSIZE && id < MI_WSIZE + 3) { static const int v[3] = { 25, 33, 50 }; g_set.wide_size = v[id - MI_WSIZE]; break; }
+        if (id >= MI_WOP && id < MI_WOP + 4) { static const int v[4] = { 100, 75, 50, 25 }; g_set.wide_opacity = v[id - MI_WOP]; break; }
         if (id >= MI_SLOT1 && id <= MI_SLOT5) {
             int n = id - MI_SLOT1 + 1; if (n == g_set.save_slot) break;
             char m[200]; snprintf(m, sizeof m, "Switch to save slot %d?\nThe game restarts: anything not saved at a save point in the game is lost.", n);
@@ -380,7 +398,7 @@ int main(int argc, char **argv) {
                 case SDL_SCANCODE_TAB: handle(MI_TURBO); break;
                 case SDL_SCANCODE_M: handle(MI_MUTE); break;
                 case SDL_SCANCODE_F1: handle(MI_CONTROLS); break;
-                case SDL_SCANCODE_F2: handle(g_set.layout == LAYOUT_STACKED ? MI_SIDE : MI_STACKED); break;
+                case SDL_SCANCODE_F2: handle(g_set.layout == LAYOUT_STACKED ? MI_SIDE : g_set.layout == LAYOUT_SIDE ? MI_WIDE : MI_STACKED); break;
                 case SDL_SCANCODE_F3: { int i = 0; while (i < 5 && sizes[i] != g_set.window_scale) i++; handle(MI_SIZE1 + (i + 1) % 6); break; }
                 case SDL_SCANCODE_F4: handle(MI_CHEATS); break;
                 case SDL_SCANCODE_F10: handle(MI_BUG); break;
@@ -398,7 +416,8 @@ int main(int argc, char **argv) {
                 SDL_FRect t, b; screen_rects(&t, &b);
                 if (!ed_open && !ch_open && ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) mouse = 1;
                 if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP && ev.button.button == SDL_BUTTON_LEFT) mouse = 0;
-                int tx = (int)(x - b.x), ty = (int)(y - b.y);
+                last_mouse_ns = SDL_GetTicksNS();
+                int tx = (int)((x - b.x) * 256.0f / b.w), ty = (int)((y - b.y) * 192.0f / b.h);
                 if (tx < 0) tx = 0; if (tx > 255) tx = 255; if (ty < 0) ty = 0; if (ty > 191) ty = 191;
                 touch_x = tx; touch_y = ty;
                 break; }
@@ -419,7 +438,12 @@ int main(int argc, char **argv) {
         for (int i = 0; i < 2; i++) SDL_UpdateTexture(tex[i], NULL, fb[i], 256 * 4);
         SDL_SetRenderDrawColor(ren, 22, 22, 25, 255); SDL_RenderClear(ren);
         SDL_FRect t, b; screen_rects(&t, &b);
-        SDL_RenderTexture(ren, tex[0], NULL, &t); SDL_RenderTexture(ren, tex[1], NULL, &b);
+        for (int i = 0; i < 2; i++) { SDL_SetTextureBlendMode(tex[i], SDL_BLENDMODE_BLEND); SDL_SetTextureAlphaMod(tex[i], 255); }
+        if (small_screen >= 0) {                                                       /* widescreen: the big screen first, the small one on top with its opacity */
+            int hide = g_set.wide_autohide && !mouse && SDL_GetTicksNS() - last_mouse_ns > 3000000000ull;
+            SDL_RenderTexture(ren, tex[1 - small_screen], NULL, small_screen ? &t : &b);
+            if (!hide) { SDL_SetTextureAlphaMod(tex[small_screen], (Uint8)(g_set.wide_opacity * 255 / 100)); SDL_RenderTexture(ren, tex[small_screen], NULL, small_screen ? &b : &t); }
+        } else { SDL_RenderTexture(ren, tex[0], NULL, &t); SDL_RenderTexture(ren, tex[1], NULL, &b); }
         if (ed_open) ed_draw();
         if (ch_open) ch_draw();
         SDL_RenderPresent(ren);

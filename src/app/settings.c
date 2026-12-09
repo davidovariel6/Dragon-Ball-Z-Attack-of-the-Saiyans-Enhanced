@@ -11,7 +11,7 @@ static char ini_path[600], ctl_path[600];
 static void defaults(void) {
     memset(&g_set, 0, sizeof g_set);
     g_set.layout = LAYOUT_STACKED; g_set.window_scale = 2; g_set.integer_scaling = 0; g_set.smooth = 0;
-    g_set.volume = 100; g_set.pause_unfocused = 0; g_set.show_fps = 1; g_set.save_slot = 1;
+    g_set.volume = 100; g_set.pause_unfocused = 0; g_set.show_fps = 1; g_set.save_slot = 1; g_set.wide_corner = 1; g_set.wide_size = 33; g_set.wide_opacity = 100; g_set.wide_autohide = 0;
 }
 
 static char *trim(char *s) {
@@ -29,7 +29,7 @@ void settings_load(const char *dir) {
         char *t = trim(line); if (!*t || *t == '#') continue;
         char *eq = strchr(t, '='); if (!eq) continue;
         *eq = 0; char *k = trim(t), *v = trim(eq + 1); int n = atoi(v);
-        if (!strcmp(k, "layout")) g_set.layout = !strcmp(v, "side_by_side") ? LAYOUT_SIDE : LAYOUT_STACKED;
+        if (!strcmp(k, "layout")) g_set.layout = !strcmp(v, "side_by_side") ? LAYOUT_SIDE : !strcmp(v, "widescreen") ? LAYOUT_WIDE : LAYOUT_STACKED;
         else if (!strcmp(k, "window_scale")) g_set.window_scale = n < 1 ? 1 : n > 8 ? 8 : n;
         else if (!strcmp(k, "integer_scaling")) g_set.integer_scaling = n != 0;
         else if (!strcmp(k, "smooth")) g_set.smooth = n != 0;
@@ -39,6 +39,10 @@ void settings_load(const char *dir) {
         else if (!strcmp(k, "mute")) g_set.mute = n != 0;
         else if (!strcmp(k, "show_fps")) g_set.show_fps = n != 0;
         else if (!strcmp(k, "pause_unfocused")) g_set.pause_unfocused = n != 0;
+        else if (!strcmp(k, "wide_corner")) g_set.wide_corner = n < 0 ? 0 : n > 3 ? 3 : n;
+        else if (!strcmp(k, "wide_size")) g_set.wide_size = n < 15 ? 15 : n > 60 ? 60 : n;
+        else if (!strcmp(k, "wide_opacity")) g_set.wide_opacity = n < 10 ? 10 : n > 100 ? 100 : n;
+        else if (!strcmp(k, "wide_autohide")) g_set.wide_autohide = n != 0;
         else if (!strcmp(k, "save_slot")) g_set.save_slot = n < 1 ? 1 : n > 5 ? 5 : n;
         else if (!strcmp(k, "rom")) snprintf(g_set.rom, sizeof g_set.rom, "%s", v);
     }
@@ -49,7 +53,8 @@ void settings_save(void) {
     if (!ini_path[0]) return;
     FILE *f = fopen(ini_path, "w"); if (!f) return;
     fprintf(f, "# Dragon Ball Z - Attack of the Saiyans Enhanced: settings. The game saves this when you change something in the menu.\n");
-    fprintf(f, "# layout: stacked or side_by_side (F2)\nlayout = %s\n", g_set.layout == LAYOUT_SIDE ? "side_by_side" : "stacked");
+    fprintf(f, "# layout: stacked, side_by_side or widescreen (F2)\nlayout = %s\n", g_set.layout == LAYOUT_SIDE ? "side_by_side" : g_set.layout == LAYOUT_WIDE ? "widescreen" : "stacked");
+    fprintf(f, "# widescreen layout: the small screen's corner (0 bottom left, 1 bottom right, 2 top left, 3 top right), its width in %% of the big screen, opacity %%, fade out when the mouse rests (0/1)\nwide_corner = %d\nwide_size = %d\nwide_opacity = %d\nwide_autohide = %d\n", g_set.wide_corner, g_set.wide_size, g_set.wide_opacity, g_set.wide_autohide);
     fprintf(f, "# window size: 1 to 8 times the DS screens (F3)\nwindow_scale = %d\n", g_set.window_scale);
     fprintf(f, "# only whole-number zoom steps (sharp pixels, black borders): 0 or 1\ninteger_scaling = %d\n", g_set.integer_scaling);
     fprintf(f, "# smooth (filtered) scaling instead of crisp pixels: 0 or 1\nsmooth = %d\n", g_set.smooth);

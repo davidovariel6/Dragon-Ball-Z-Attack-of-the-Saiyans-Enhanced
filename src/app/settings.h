@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-enum { LAYOUT_STACKED, LAYOUT_SIDE, LAYOUT_COUNT };
+enum { LAYOUT_STACKED, LAYOUT_SIDE, LAYOUT_WIDE, LAYOUT_COUNT };
 
 typedef struct {
     int layout;                 /* LAYOUT_* (F2) */
@@ -14,6 +14,10 @@ typedef struct {
     int volume;                 /* 0..100 (no audio yet) */
     int mute;
     int show_fps;
+    int wide_corner;            /* widescreen: where the small screen sits: 0 bottom left, 1 bottom right, 2 top left, 3 top right */
+    int wide_size;              /* its width as % of the big screen: 25, 33, 50 */
+    int wide_opacity;           /* 25..100 */
+    int wide_autohide;          /* "dynamic": the small screen fades out when the mouse rests */
     int save_slot;              /* 1..5: which save file (dbz.sav, dbz-slot2.sav ...) */
     int pause_unfocused;        /* pause while the window is in the background */
     char rom[520];              /* optional: path of the ROM, otherwise the first .nds in ../rom */

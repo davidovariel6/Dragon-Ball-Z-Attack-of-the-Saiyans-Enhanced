@@ -74,7 +74,8 @@ Work in progress. The full list, what is verified and what is next is in the **[
 | 3D extras (toon, fog, edge marking, anti-aliasing) | Missing |
 | USA version, cheats, gamepad | Working |
 | Save slots, bug report, update check | Working |
-| Hi-res, widescreen | Planned |
+| Widescreen layout | Working |
+| Hi-res 3D, HD text | Planned |
 
 ## How it works
 
