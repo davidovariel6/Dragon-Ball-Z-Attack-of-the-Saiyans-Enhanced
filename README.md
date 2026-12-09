@@ -1,6 +1,6 @@
-# Dragon Ball Z: Attack of the Saiyans – Recomp
+# Dragon Ball Z - Attack of the Saiyans Enhanced
 
-Work-in-progress static recompilation of the Nintendo DS game *Dragon Ball Z: Attack of the Saiyans* (EU, game code `BRPP`) into a native Windows build, with extra features (higher resolution, widescreen, quality-of-life options, mod support). Same idea as Sackchief's DQIX project, applied to this game.
+Work-in-progress "Enhanced" port: static recompilation of the Nintendo DS game *Dragon Ball Z: Attack of the Saiyans* (EU, game code `BRPP`) into a native Windows build, with extra features (higher resolution, widescreen, quality-of-life options, mod support). Same idea as Sackchief's DQIX project, applied to this game.
 
 ## Legal / ROMs
 - **No ROM or game asset is ever committed.** `*.nds`, `rom/`, `extracted/` and saves are git-ignored.
@@ -8,7 +8,7 @@ Work-in-progress static recompilation of the Nintendo DS game *Dragon Ball Z: At
 - Code and docs are MIT licensed (see [LICENSE](LICENSE)); the game itself is not covered.
 
 ## Status
-Stage 0 (groundwork): repo, license, ignore rules, ROM extractor. See [docs/ROADMAP.md](docs/ROADMAP.md).
+The lifted ARM9+ARM7 code boots the real game to the logo screens (see [docs/ANALYSIS.md](docs/ANALYSIS.md)). Build: `build_runtime.bat`; roadmap in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Tools
 - `tools/ndsx` – reads the ROM locally, prints header info and extracts `arm9.bin`, `arm7.bin` and the file system to `extracted/`.
