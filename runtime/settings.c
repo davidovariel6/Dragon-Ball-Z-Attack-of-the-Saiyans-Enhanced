@@ -54,7 +54,7 @@ void settings_save(void) {
     fprintf(f, "# smooth (filtered) scaling instead of crisp pixels: 0 or 1\nsmooth = %d\n", g_set.smooth);
     fprintf(f, "# start in fullscreen (F11): 0 or 1\nfullscreen = %d\n", g_set.fullscreen);
     fprintf(f, "# the screens trade places (F9): 0 or 1\nswap_screens = %d\n", g_set.swap_screens);
-    fprintf(f, "# volume 0 to 100, and mute (audio is not emulated yet)\nvolume = %d\nmute = %d\n", g_set.volume, g_set.mute);
+    fprintf(f, "# volume 0 to 100, and mute \nvolume = %d\nmute = %d\n", g_set.volume, g_set.mute);
     fprintf(f, "# show the frame rate in the window title: 0 or 1\nshow_fps = %d\n", g_set.show_fps);
     fprintf(f, "# pause while the window is in the background: 0 or 1\npause_unfocused = %d\n", g_set.pause_unfocused);
     fprintf(f, "# path of your ROM; empty = the first .nds in the rom folder next to game\nrom = %s\n", g_set.rom);

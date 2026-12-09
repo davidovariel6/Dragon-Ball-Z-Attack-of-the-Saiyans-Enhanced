@@ -13,7 +13,7 @@ Game boots, title screen with 3D logo, intro runs, 60 fps. Menu entries marked "
 Installer tests (no mouse): `powershell -File tests\wizard-test.ps1` then `tests\uninstall-test.ps1` (verified 2026-12-09: all pages, install, shortcuts, uninstall).
 
 ## Next steps
-1. Audio: ARM7 sound channels + mixer -> SDL audio stream; wire volume/mute menu items.
+1. Audio (first version done 2026-12-09: runtime/audio.c mixes the 16 channels PCM8/PCM16/ADPCM/PSG/noise at 32768 Hz into an SDL stream, volume/mute wired, `DBZ_WAV=file.wav` dumps audio headless): needs a listening check; open: sample interpolation/accuracy, capture units, sound latency/underruns, BIOS volume table is an approximation.
 2. Play on: first battle, field, save/load; fix whatever 3D/2D features are missing (toon/specular/fog/edge marking/AA, window/blend/mosaic effects, master brightness, BOX_TEST/POS_TEST).
 3. Gamepad support and a controls editor (menu "Controls...").
 4. Enhanced mode: render 3D at 2x-8x internal resolution on the GPU (OpenGL/SDL GPU), smooth textures, HD text.

@@ -156,6 +156,7 @@ static void dma_trigger_vblank(int cpu) {
 /* ---- scanline clock ---- */
 void machine_tick(void) {
     machine_clock++;
+    audio_tick();
     uint32_t line = rt_line();
     if (line == 192) { gx_vblank(); if (gx_irq_mode()) irq_raise(0, 1u << 21); }
     for (int cpu = 0; cpu < 2; cpu++) {

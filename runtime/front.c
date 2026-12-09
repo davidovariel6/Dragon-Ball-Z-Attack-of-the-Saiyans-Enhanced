@@ -13,6 +13,7 @@
 #define APP_TITLE "Dragon Ball Z - Attack of the Saiyans Enhanced"
 #define REPO_URL "https://github.com/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced"
 
+static SDL_AudioStream *astream;
 static SDL_Window *win; static SDL_Renderer *ren; static SDL_Texture *tex[2];
 static uint32_t fb[2][256 * 192];
 static char base[600], datadir[700], rompath[800], savepath[700];
@@ -80,6 +81,14 @@ static void screenshot(void) {
     free(buf);
 }
 
+static void audio_apply(void) { if (astream) SDL_SetAudioStreamGain(astream, g_set.mute ? 0.0f : g_set.volume / 100.0f); }
+static void audio_pump(int idle) {
+    static int16_t buf[4096 * 2];
+    int n = audio_drain(buf, 4096);
+    if (!astream || idle || turbo) return;                       /* paused / fast forward: drop the samples */
+    if (SDL_GetAudioStreamQueued(astream) < 32768 * 4 / 4) SDL_PutAudioStreamData(astream, buf, n * 4);   /* keep at most ~250 ms queued */
+}
+
 static void handle(int id) {
     switch (id) {
     case MI_PAUSE: paused = !paused; break;
@@ -106,7 +115,7 @@ static void handle(int id) {
         else if (id >= MI_SIZE1 && id < MI_SIZE1 + 6) { g_set.window_scale = sizes[id - MI_SIZE1]; apply_layout(1); }
         break;
     }
-    sync_menu(); settings_save();
+    sync_menu(); audio_apply(); settings_save();
 }
 
 static uint16_t poll_keys(uint16_t *ext) {
@@ -145,13 +154,15 @@ int main(int argc, char **argv) {
     rt_eeprom_init(savepath);
     arm9_init(); arm7_init();
 
-    if (!SDL_Init(SDL_INIT_VIDEO)) { fprintf(stderr, "SDL_Init: %s\n", SDL_GetError()); return 3; }
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) { fprintf(stderr, "SDL_Init: %s\n", SDL_GetError()); return 3; }
     int lw, lh; layout_size(&lw, &lh);
     win = SDL_CreateWindow(APP_TITLE, lw * g_set.window_scale, lh * g_set.window_scale, SDL_WINDOW_RESIZABLE);
     ren = win ? SDL_CreateRenderer(win, NULL) : NULL;
     if (!ren) { fprintf(stderr, "window/renderer: %s\n", SDL_GetError()); return 3; }
     menu_init(win);
     for (int i = 0; i < 2; i++) tex[i] = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 256, 192);
+    { SDL_AudioSpec spec = { SDL_AUDIO_S16, 2, 32768 }; astream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+      if (astream) { audio_apply(); SDL_ResumeAudioStreamDevice(astream); } else fprintf(stderr, "audio: %s\n", SDL_GetError()); }
     apply_layout(1); sync_menu();
     if (g_set.fullscreen) set_fullscreen(1);
 
@@ -202,6 +213,7 @@ int main(int argc, char **argv) {
             uint16_t ext; host_keys = poll_keys(&ext); host_ext = ext;
             run_frame();
         }
+        audio_pump(idle);
         rt_render_screens(fb[0], fb[1]);
         for (int i = 0; i < 2; i++) SDL_UpdateTexture(tex[i], NULL, fb[i], 256 * 4);
         SDL_SetRenderDrawColor(ren, 22, 22, 25, 255); SDL_RenderClear(ren);

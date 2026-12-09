@@ -11,7 +11,7 @@ pushd build\obj9 && clang -O1 -w -c -I ..\..\runtime -I ..\gen ..\..\runtime\arm
 popd
 pushd build\obj7 && clang -O1 -w -c -DCPU7 -I ..\..\runtime -I ..\gen7 ..\..\runtime\arm7.c ..\gen7\*.c || exit /b 1
 popd
-pushd build\objc && clang -O1 -w -c -I ..\..\runtime ..\..\runtime\cpu.c ..\..\runtime\machine.c ..\..\runtime\render.c ..\..\runtime\gx.c ..\..\runtime\boot.c || exit /b 1
+pushd build\objc && clang -O1 -w -c -I ..\..\runtime ..\..\runtime\cpu.c ..\..\runtime\machine.c ..\..\runtime\render.c ..\..\runtime\gx.c ..\..\runtime\audio.c ..\..\runtime\boot.c || exit /b 1
 popd
 clang build\obj9\*.o build\obj7\*.o build\objc\*.o -o build\boot.exe || exit /b 1
 echo built build\boot.exe
@@ -21,6 +21,6 @@ if not exist "%SDL3_DIR%\include\SDL3\SDL.h" ( echo SDL3_DIR not found, skipping
 if not exist build\objf mkdir build\objf
 pushd build\objf && clang -O1 -w -c -I ..\..\runtime -I "%SDL3_DIR%\include" ..\..\runtime\front.c ..\..\runtime\settings.c ..\..\runtime\menu_items.c ..\..\runtime\menu_win32.c || exit /b 1
 popd
-clang -mwindows build\obj9\*.o build\obj7\*.o build\objc\cpu.o build\objc\machine.o build\objc\render.o build\objc\gx.o build\objf\*.o -L "%SDL3_DIR%\lib\x64" -lSDL3 -luser32 -lgdi32 -ldwmapi -lshell32 -o build\dbz.exe || exit /b 1
+clang -mwindows build\obj9\*.o build\obj7\*.o build\objc\cpu.o build\objc\machine.o build\objc\render.o build\objc\gx.o build\objc\audio.o build\objf\*.o -L "%SDL3_DIR%\lib\x64" -lSDL3 -luser32 -lgdi32 -ldwmapi -lshell32 -o build\dbz.exe || exit /b 1
 copy /y "%SDL3_DIR%\lib\x64\SDL3.dll" build\ >nul
 echo built build\dbz.exe

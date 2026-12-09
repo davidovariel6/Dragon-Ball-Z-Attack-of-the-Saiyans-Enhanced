@@ -8,7 +8,9 @@
 #include "thumb.h"
 
 CpuCtx arm7_ctx;
+uint8_t *rt_io7(void);
 static uint8_t io7[0x1100], wifi_ram[0x2000], wifi_io[0x1000];
+uint8_t *rt_io7(void) { return io7; }
 static int log_budget = 40;
 static void unmapped(const char *what, uint32_t a, uint32_t v) {
     if (log_budget-- > 0) fprintf(stderr, "[arm7 bus] unmapped %s %08X (%08X)\n", what, a, v);
@@ -161,6 +163,7 @@ static uint32_t io_read(uint32_t a, int size) {
 static void io_write(uint32_t a, uint32_t v, int size) {
     uint32_t off = a & 0xFFFFFF;
     if (off >= sizeof io7) return;
+    if (off >= 0x400 && off < 0x410 && 0) { static int n; if (n++ < 40) fprintf(stderr, "[snd] wr off %03X size %d val %08X pc %08X\n", off, size, v, arm7_ctx.trace[(arm7_ctx.trace_i + 1023) % 1024]); }
     if (off == 0x138) { rtc_io(v, 1); return; }
     if (off == 0x180 && size >= 2) { ipc_sync_write(1, v); return; }
     if (off == 0x184 && size >= 2) { ipc_fifocnt_write(1, v); return; }
@@ -259,9 +262,9 @@ void a7_swi(Cpu *c, uint32_t num) {
         uint32_t fv = 0; if (fill) fv = w32 ? a7_rd32(src) : a7_rd16(src);
         for (uint32_t i = 0; i < n; i++) { if (w32) a7_wr32(dst + i * 4, fill ? fv : a7_rd32(src + i * 4)); else a7_wr16(dst + i * 2, fill ? fv : a7_rd16(src + i * 2)); }
         break; }
-    case 0x1A: R[0] = BIOS_SINE; break;                            /* GetSineTable */
-    case 0x1B: R[0] = BIOS_PITCH; break;                           /* GetPitchTable */
-    case 0x1C: R[0] = BIOS_VOLUME; break;                          /* GetVolumeTable */
+    case 0x1A: { uint16_t v; memcpy(&v, bios7 + BIOS_SINE + 2 * (R[0] & 63), 2); R[0] = v; break; }       /* GetSineTable(index) -> value */
+    case 0x1B: { uint32_t i = R[0] > 767 ? 767 : R[0]; uint16_t v; memcpy(&v, bios7 + BIOS_PITCH + 2 * i, 2); R[0] = v; break; }   /* GetPitchTable(index) -> value */
+    case 0x1C: R[0] = bios7[BIOS_VOLUME + (R[0] > 723 ? 723 : R[0])]; break;      /* GetVolumeTable(index) -> value */
     default: fprintf(stderr, "[swi] unimplemented ARM7 BIOS call %#x at lr=%08X\n", num >> 16, R[14]); exit(4);
     }
 }

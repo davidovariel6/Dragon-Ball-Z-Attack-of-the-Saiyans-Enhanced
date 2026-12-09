@@ -32,7 +32,10 @@ int main(int argc, char **argv) {
     if (getenv("DBZ_INPUT")) { char *t = strdup(getenv("DBZ_INPUT")); for (char *s = strtok(t, ","); s && ninp < 32; s = strtok(NULL, ",")) { unsigned long long f; unsigned m, n; if (sscanf(s, "%llu:%x:%u", &f, &m, &n) == 3) { inp[ninp].f = f; inp[ninp].m = m; inp[ninp].n = n; ninp++; } } }
     struct { unsigned long long f; int x, y; unsigned n; } tch[32]; int ntch = 0;
     if (getenv("DBZ_TOUCH")) { char *t = strdup(getenv("DBZ_TOUCH")); for (char *s = strtok(t, ","); s && ntch < 32; s = strtok(NULL, ",")) { unsigned long long f; int x, y; unsigned n; if (sscanf(s, "%llu:%d:%d:%u", &f, &x, &y, &n) == 4) { tch[ntch].f = f; tch[ntch].x = x; tch[ntch].y = y; tch[ntch].n = n; ntch++; } } }
+    FILE *wav = getenv("DBZ_WAV") ? fopen(getenv("DBZ_WAV"), "wb") : NULL; uint32_t wav_bytes = 0;     /* DBZ_WAV=file.wav: dump the audio */
+    if (wav) { uint8_t h[44] = { 0 }; fwrite(h, 1, 44, wav); }
     for (unsigned long long line = 0; line < frames * 263; line++) {
+        if (wav && line % 263 == 0) { static int16_t b[4096 * 2]; int n; while ((n = audio_drain(b, 4096)) > 0) { fwrite(b, 4, n, wav); wav_bytes += n * 4; } }
         if (line % 263 == 0) {
             unsigned long long fr = line / 263; unsigned m = 0; touch_down = 0;
             for (int i = 0; i < ninp; i++) if (fr >= inp[i].f && fr < inp[i].f + inp[i].n) m |= inp[i].m;
@@ -82,6 +85,9 @@ int main(int argc, char **argv) {
     }
     { extern uint32_t gx_cmd_count[256]; fprintf(stderr, "3D frames %d; GX commands:", gx_frames); for (int c = 0; c < 256; c++) if (gx_cmd_count[c]) fprintf(stderr, " %02X:x%u", c, gx_cmd_count[c]); fprintf(stderr, "\n"); }
     { extern void rt_dump_screens(const char *); rt_dump_screens(getenv("DBZ_SHOT") ? getenv("DBZ_SHOT") : "build/shot"); }
+    if (wav) { uint8_t h[44]; uint32_t v; memcpy(h, "RIFF", 4); v = 36 + wav_bytes; memcpy(h + 4, &v, 4); memcpy(h + 8, "WAVEfmt ", 8); v = 16; memcpy(h + 16, &v, 4);
+        uint16_t t = 1, c = 2; memcpy(h + 20, &t, 2); memcpy(h + 22, &c, 2); v = 32768; memcpy(h + 24, &v, 4); v = 32768 * 4; memcpy(h + 28, &v, 4); t = 4; memcpy(h + 32, &t, 2); t = 16; memcpy(h + 34, &t, 2);
+        memcpy(h + 36, "data", 4); memcpy(h + 40, &wav_bytes, 4); fseek(wav, 0, SEEK_SET); fwrite(h, 1, 44, wav); fclose(wav); }
     rt_eeprom_flush();
     rt_dump_state();
     return 0;
