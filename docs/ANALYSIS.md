@@ -57,3 +57,12 @@ Decompressor = `0x0200A6C0` (LZ-style, 256-entry offset table built from three s
   `0x20..0x7F` copy `(c>>4)+1` bytes from `table[c&15]` (relative to the output position); `>=0x80` copy `(c&15)+3` bytes from `table[next_byte]`, then `(c>>4)&7` literals.
 - `table[0..31]` are fixed offsets (-1..-16, -18..-48 step 2); `table[i>=32] = t2[i>>5]*width + t1[i&31]` (2-D neighbour offsets, hence width is an input), then 14 entries are swapped with a permutation list. Tables are read from the user's arm9.bin at runtime of the tool.
 - Loader: `0x02012C50(path, flags, buf)` checks the magic word `0x504D4964` and calls `0x0200A944`; non-dIMP data goes through `0x02083210` (probably dIMG/raw path).
+
+## dIMG format (verified on all 119 files)
+Header `dIMG`, byte5 = mode, byte6/7 = w/h units. Mode 0 (118 files): RGB555 palette of 256 entries at +8, then raw 8bpp pixels, size (2w x 2h) – file size matches exactly for all. Mode 3 (`etc/buttons.img`): 16-colour palette, raw 4bpp linear (low nibble first), size (4w x 2h). Images are mostly sprite/UI atlases; the engine's sprite tables (e.g. 0x02092F58 for buttons: offset/attr pairs) cut frames out of them.
+
+## dMAP format (verified: all 500 files decode, size field matches)
+`dMAP`, +6/+7 = width/height in 8 px units (battle maps 512x384, field maps up to ~600 px), u32 @+8 = end offset of the packed image (off by 0/1), u32 @+12 = size of an extra header (0 for battle maps, 16/32/48 for field maps; contents unknown) located at +16, then a 256-colour RGB555 palette, then the same packed 8bpp stream as dIMP (`imp.unpack`, width = pixel width). They are pre-rendered background pictures, not tile maps, which makes a high-resolution/widescreen port easier (scrolling backdrops).
+After the image there are trailing bytes (384 for 197 files, 1528 for 49, ...), probably collision/walk-mask/trigger data: not decoded yet, together with the extra header.
+
+`python -I tools/analysis/assets.py extracted/arm9.bin extracted/data extracted/png` converts all 655 dIMG/dIMP/dMAP files to PNG (local only, `extracted/` is git-ignored).
