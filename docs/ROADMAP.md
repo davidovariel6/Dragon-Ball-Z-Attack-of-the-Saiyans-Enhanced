@@ -4,9 +4,9 @@
 
 **Where DBZ Attack of the Saiyans Enhanced stands and what comes next.**
 
-![Done](https://img.shields.io/badge/done-9-2f855a?style=flat-square)
+![Done](https://img.shields.io/badge/done-10-2f855a?style=flat-square)
 ![In progress](https://img.shields.io/badge/in%20progress-2-b7791f?style=flat-square)
-![Planned](https://img.shields.io/badge/planned-8-4a5568?style=flat-square)
+![Planned](https://img.shields.io/badge/planned-7-4a5568?style=flat-square)
 
 *Last updated: 2026-12-09*
 
@@ -25,7 +25,7 @@
 | 5 | Application shell: window, menu, settings, installer, uninstaller, icon | ✅ Done |
 | 6 | Playing through the game (intro, house, island, save point) | 🔶 In progress |
 | 7 | USA ROM support | ⬜ Planned |
-| 8 | Cheats from `usrcheat.dat` | ⬜ Planned |
+| 8 | Cheats from `usrcheat.dat` | ✅ Done |
 | 9 | Gamepad + controls editor | ✅ Done |
 | 10 | Enhanced mode (hi-res 3D) | ⬜ Planned |
 | 11 | Widescreen | ⬜ Planned |
@@ -42,6 +42,8 @@
 - **2D effects.** Master brightness (fades) and alpha / brighten / darken blending.
 
 - **Gamepad and controls editor.** Any SDL3 gamepad works (hot-plug), the left stick acts as the D-pad, defaults follow the DS layout (east = A, south = B). *Game > Controls...* (F1) opens an in-window editor: pick a button, press a key or gamepad button; saved to `controls.ini` (`pad_<button>` lines, older files are upgraded).
+- **Cheats.** `usrcheat.dat` (next to the game or in the project folder; drop a newer file on the window to update) is read for this game's code; *Game > Cheats...* (F4) lists folders and codes with search, Enter toggles, the enabled set is kept in `cheats.ini`. Action Replay data codes (write, conditions, loops, offsets, copy) run on main RAM after every frame. Verified: the parser finds the 52 codes for this game and a money code writes the right bytes (`dev/cheat_test.c`).
+- **Frame rate** is shown in the window title by default again (*View > Show the frame rate*).
 
 ## In progress
 
@@ -59,9 +61,6 @@
 ### 7. USA ROM support
 A USA ROM is present locally. Make `ndsx`, `armlift` and `installer/prepare.ps1` handle both regions: detect by game code, per-region addresses for the few hard-coded quirks (IPC, file system, save), separate `data` folders, a ROM picker in the wizard and settings. One shared runtime.
 
-### 8. Cheats from `usrcheat.dat`
-Like the DQIX Enhanced AR project: parse `usrcheat.dat` (R4 / Action Replay format, per game code), live cheats applied every frame to ARM9 memory, a *Cheats* window with folders and per-cheat toggles, search, the enabled set remembered in `settings.ini`, import / update of `usrcheat.dat` from the menu. (A `usrcheat.dat` is already in the project folder, git-ignored.)
-
 ### 10. Enhanced mode
 Render the 3D at 2x to 8x on the GPU (OpenGL / SDL GPU), smooth textures, HD text.
 
@@ -76,6 +75,7 @@ Version stamp, ROM hash check, rebuild / update flow, Linux and Steam Deck.
 
 ## Not verified yet
 - Export / Import save dialogs (the code behind them is tested; the native dialogs were not opened).
+- Cheats window drawing and a code taking effect in the running game, codes that patch ARM code or non-main-RAM areas (ignored).
 - Controls editor drawing and rebinding by eye, and a real gamepad (code builds, `controls.ini` round trip checked), folder picker in the wizard, *Reset* menu item.
 - The wizard on a PC without the build tools (winget installs).
 - Audio by ear.

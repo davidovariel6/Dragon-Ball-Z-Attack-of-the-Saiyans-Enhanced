@@ -26,7 +26,7 @@ if "%SDL3_DIR%"=="" set SDL3_DIR=%CD%\deps\sdl3\SDL3-3.4.22
 if not exist "%SDL3_DIR%\include\SDL3\SDL.h" set SDL3_DIR=%USERPROFILE%\source\SDL3\SDL3-3.4.22
 if not exist "%SDL3_DIR%\include\SDL3\SDL.h" ( echo SDL3_DIR not found, skipping dbz.exe & exit /b 0 )
 if not exist build\objf mkdir build\objf
-pushd build\objf && clang -O1 -w -c -I ..\..\src\core -I ..\..\src\app -I "%SDL3_DIR%\include" ..\..\src\app\front.c ..\..\src\app\settings.c ..\..\src\app\menu_items.c ..\..\src\app\menu_win32.c || exit /b 1
+pushd build\objf && clang -O1 -w -c -I ..\..\src\core -I ..\..\src\app -I "%SDL3_DIR%\include" ..\..\src\app\front.c ..\..\src\app\settings.c ..\..\src\app\menu_items.c ..\..\src\app\menu_win32.c ..\..\src\app\cheats.c || exit /b 1
 popd
 set RES=
 if exist extracted\icon.ico (

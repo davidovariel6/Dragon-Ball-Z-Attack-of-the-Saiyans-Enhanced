@@ -11,7 +11,7 @@ static char ini_path[600], ctl_path[600];
 static void defaults(void) {
     memset(&g_set, 0, sizeof g_set);
     g_set.layout = LAYOUT_STACKED; g_set.window_scale = 2; g_set.integer_scaling = 0; g_set.smooth = 0;
-    g_set.volume = 100; g_set.pause_unfocused = 0;
+    g_set.volume = 100; g_set.pause_unfocused = 0; g_set.show_fps = 1;
 }
 
 static char *trim(char *s) {

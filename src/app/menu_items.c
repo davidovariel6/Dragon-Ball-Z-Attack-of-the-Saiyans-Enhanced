@@ -19,6 +19,7 @@ const MenuItem g_menu_items[] = {
             IT(MI_VOL0, "100%", NULL), IT(MI_VOL0 + 1, "75%", NULL), IT(MI_VOL0 + 2, "50%", NULL), IT(MI_VOL0 + 3, "25%", NULL), IT(MI_VOL0 + 4, "0%", NULL),
         END,
         IT(MI_CONTROLS, "&Controls...", NULL),
+        IT(MI_CHEATS, "Ch&eats...", "F4"),
         SEP,
         IT(MI_SAVE_EXPORT, "&Export save file...", NULL),
         IT(MI_SAVE_IMPORT, "&Import save file...", NULL),

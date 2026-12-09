@@ -2,6 +2,7 @@
    usage: dbz [<extracted-dir> <rom.nds> [save-file]]     without arguments it uses the installed layout:
    <game>/data (extracted files), the ROM from settings.ini or the first .nds in <game>/../rom, <game>/dbz.sav. */
 #include "machine.h"
+#include "cheats.h"
 #include "menu.h"
 #include "settings.h"
 #include <SDL3/SDL.h>
@@ -19,6 +20,8 @@ static uint32_t fb[2][256 * 192];
 static char base[600], datadir[700], rompath[800], savepath[700];
 static int running = 1, paused, turbo, focused = 1, mouse;
 static SDL_Gamepad *pad;
+static int ch_open, ch_sel, ch_top; static char ch_q[40]; static int ch_vis[20000], ch_nvis; static int ch_codes;
+static char ch_dat[800], ch_ini[800];
 static int ed_open, ed_row, ed_col, ed_wait;                 /* Controls editor: open, selected row, column (0 key / 1 pad), waiting for a press */
 static const int sizes[6] = { 1, 2, 3, 4, 6, 8 };
 
@@ -91,6 +94,56 @@ static void audio_pump(int idle) {
     if (SDL_GetAudioStreamQueued(astream) < 32768 * 4 / 4) SDL_PutAudioStreamData(astream, buf, n * 4);   /* keep at most ~250 ms queued */
 }
 
+static void handle(int id);
+static void ch_refilter(void) {
+    ch_nvis = 0;
+    for (int i = 0; i < g_ncheats; i++) {
+        Cheat *c = &g_cheats[i];
+        if (ch_q[0]) { if (!c->folder && SDL_strcasestr(c->name, ch_q)) ch_vis[ch_nvis++] = i; continue; }       /* a search shows matching codes flat */
+        if (c->parent >= 0 && !g_cheats[c->parent].open) continue;
+        ch_vis[ch_nvis++] = i;
+    }
+    if (ch_sel >= ch_nvis) ch_sel = ch_nvis ? ch_nvis - 1 : 0;
+}
+static void ch_load(void) {
+    char hdr[16] = { 0 }; memcpy(hdr, ram + 0x3FFE00 + 0xC, 4);
+    snprintf(ch_ini, sizeof ch_ini, "%scheats.ini", base);
+    snprintf(ch_dat, sizeof ch_dat, "%susrcheat.dat", base); if (!exists(ch_dat)) snprintf(ch_dat, sizeof ch_dat, "%s../usrcheat.dat", base);
+    uint32_t crc = 0xFFFFFFFF; for (int i = 0; i < 0x15E; i++) { crc ^= ram[0x3FFE00 + i]; for (int k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & -(crc & 1)); } crc = ~crc;
+    ch_codes = cheats_load(ch_dat, hdr, crc, ch_ini); ch_refilter();
+}
+static void ch_key(SDL_Scancode sc) {
+    switch (sc) {
+    case SDL_SCANCODE_UP: if (ch_sel > 0) ch_sel--; break;
+    case SDL_SCANCODE_DOWN: if (ch_sel + 1 < ch_nvis) ch_sel++; break;
+    case SDL_SCANCODE_PAGEUP: ch_sel = ch_sel > 10 ? ch_sel - 10 : 0; break;
+    case SDL_SCANCODE_PAGEDOWN: ch_sel = ch_sel + 10 < ch_nvis ? ch_sel + 10 : (ch_nvis ? ch_nvis - 1 : 0); break;
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_SPACE: if (sc == SDL_SCANCODE_SPACE && ch_q[0]) break; if (ch_nvis) { cheats_toggle(ch_vis[ch_sel]); ch_refilter(); } break;
+    case SDL_SCANCODE_BACKSPACE: { size_t n = strlen(ch_q); if (n) { ch_q[n - 1] = 0; ch_refilter(); } break; }
+    case SDL_SCANCODE_ESCAPE: if (ch_q[0]) { ch_q[0] = 0; ch_refilter(); } else handle(MI_CHEATS); break;
+    case SDL_SCANCODE_F4: handle(MI_CHEATS); break;
+    default: break;
+    }
+}
+static void ch_draw(void) {
+    int w, h; layout_size(&w, &h); int cols = w / 8 - 1, rows = (h - 40) / 10;
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 14, 14, 18, 240);
+    SDL_FRect all = { 0, 0, (float)w, (float)h }; SDL_RenderFillRect(ren, &all);
+    char b[200]; SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
+    snprintf(b, sizeof b, "CHEATS  %d on", cheats_active()); SDL_RenderDebugText(ren, 4, 4, b);
+    SDL_SetRenderDrawColor(ren, 140, 140, 150, 255);
+    if (!ch_codes) { SDL_RenderDebugText(ren, 4, 24, "No codes for this game."); SDL_RenderDebugText(ren, 4, 36, "Drop a usrcheat.dat on the window."); SDL_RenderDebugText(ren, 4, h - 12, "F4 / Esc: close"); return; }
+    snprintf(b, sizeof b, "search: %s_", ch_q); SDL_RenderDebugText(ren, 4, 16, b);
+    if (ch_sel < ch_top) ch_top = ch_sel; if (ch_sel >= ch_top + rows) ch_top = ch_sel - rows + 1;
+    for (int r = 0; r < rows && ch_top + r < ch_nvis; r++) {
+        Cheat *c = &g_cheats[ch_vis[ch_top + r]]; float y = 30 + r * 10;
+        if (ch_top + r == ch_sel) { SDL_SetRenderDrawColor(ren, 40, 60, 110, 255); SDL_FRect rc = { 2, y - 1, (float)w - 4, 10 }; SDL_RenderFillRect(ren, &rc); }
+        SDL_SetRenderDrawColor(ren, c->on ? 120 : 200, c->on ? 255 : 200, c->on ? 140 : 210, 255);
+        snprintf(b, sizeof b, "%*s%s %s", ch_q[0] ? 0 : c->depth * 2, "", c->folder ? (c->open ? "-" : "+") : c->on ? "[x]" : "[ ]", c->name);
+        b[cols] = 0; SDL_RenderDebugText(ren, 4, y, b);
+    }
+    SDL_SetRenderDrawColor(ren, 140, 140, 150, 255); SDL_RenderDebugText(ren, 4, h - 10.0f, "Enter toggle  type: search  F4: close");
+}
 static void handle(int id) {
     switch (id) {
     case MI_PAUSE: paused = !paused; break;
@@ -117,7 +170,8 @@ static void handle(int id) {
     case MI_OPEN_GAME: menu_open_path(base); break;
     case MI_OPEN_SETTINGS: { char p[700]; snprintf(p, sizeof p, "%ssettings.ini", base); settings_save(); menu_open_path(p); break; }
     case MI_WEBSITE: menu_open_path(REPO_URL); break;
-    case MI_CONTROLS: ed_open = !ed_open; ed_wait = 0; if (!ed_open) controls_save(); break;
+    case MI_CHEATS: ch_open = !ch_open; if (ch_open) { ed_open = 0; ch_refilter(); SDL_StartTextInput(win); } else SDL_StopTextInput(win); break;
+    case MI_CONTROLS: ed_open = !ed_open; ed_wait = 0; if (ed_open && ch_open) handle(MI_CHEATS); if (!ed_open) controls_save(); break;
     case MI_ABOUT: SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "About", APP_TITLE "\n\nA native PC version of the Nintendo DS game, recompiled from your own ROM.\nNo game files are included.\n\n" REPO_URL, win); break;
     case MI_SMOOTH: g_set.smooth = !g_set.smooth; apply_layout(0); break;
     case MI_STACKED: g_set.layout = LAYOUT_STACKED; apply_layout(1); break;
@@ -239,7 +293,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 2; i++) tex[i] = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 256, 192);
     { SDL_AudioSpec spec = { SDL_AUDIO_S16, 2, 32768 }; astream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
       if (astream) { audio_apply(); SDL_ResumeAudioStreamDevice(astream); } else fprintf(stderr, "audio: %s\n", SDL_GetError()); }
-    apply_layout(1); sync_menu();
+    apply_layout(1); sync_menu(); ch_load();
     if (g_set.fullscreen) set_fullscreen(1);
 
     const Uint64 frame_ns = 1000000000ull * 263 * 355 * 6 / 33513982ull;   /* 59.8261 Hz: 263 lines x 355 dots x 6 cycles at 33.514 MHz */
@@ -251,12 +305,24 @@ int main(int argc, char **argv) {
             case SDL_EVENT_QUIT: running = 0; break;
             case SDL_EVENT_WINDOW_FOCUS_LOST: focused = 0; break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED: focused = 1; break;
+            case SDL_EVENT_TEXT_INPUT: if (ch_open && ch_codes) { size_t n = strlen(ch_q); if (n + strlen(ev.text.text) < sizeof ch_q) { strcat(ch_q, ev.text.text); ch_sel = 0; ch_top = 0; ch_refilter(); } } break;
+            case SDL_EVENT_DROP_FILE: {
+                const char *fn = ev.drop.data; size_t l = fn ? strlen(fn) : 0;
+                if (l > 4 && !SDL_strcasecmp(fn + l - 4, ".dat")) {
+                    char dst[800]; snprintf(dst, sizeof dst, "%susrcheat.dat", base);
+                    if (SDL_CopyFile(fn, dst)) { ch_load(); menu_message(win, "Cheats", ch_codes ? "usrcheat.dat updated." : "usrcheat.dat copied, but it has no codes for this game."); } else menu_message(win, "Cheats", "Could not copy the file.");
+                }
+                break; }
             case SDL_EVENT_GAMEPAD_ADDED: if (!pad) pad = SDL_OpenGamepad(ev.gdevice.which); break;
             case SDL_EVENT_GAMEPAD_REMOVED: if (pad && SDL_GetGamepadID(pad) == ev.gdevice.which) { SDL_CloseGamepad(pad); pad = NULL; } break;
-            case SDL_EVENT_GAMEPAD_BUTTON_DOWN: if (ed_open) ed_pad(ev.gbutton.button); break;
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+                if (ed_open) ed_pad(ev.gbutton.button);
+                else if (ch_open) { int b = ev.gbutton.button; ch_key(b == SDL_GAMEPAD_BUTTON_DPAD_UP ? SDL_SCANCODE_UP : b == SDL_GAMEPAD_BUTTON_DPAD_DOWN ? SDL_SCANCODE_DOWN : b == SDL_GAMEPAD_BUTTON_SOUTH ? SDL_SCANCODE_RETURN : b == SDL_GAMEPAD_BUTTON_EAST ? SDL_SCANCODE_ESCAPE : SDL_SCANCODE_UNKNOWN); }
+                break;
             case SDL_EVENT_KEY_DOWN:
-                if (ev.key.repeat && !(ed_open && !ed_wait)) break;
+                if (ev.key.repeat && !((ed_open && !ed_wait) || ch_open)) break;
                 if (ed_open) { ed_key(ev.key.scancode); break; }
+                if (ch_open) { ch_key(ev.key.scancode); break; }
                 switch (ev.key.scancode) {
                 case SDL_SCANCODE_P: handle(MI_PAUSE); break;
                 case SDL_SCANCODE_TAB: handle(MI_TURBO); break;
@@ -264,6 +330,7 @@ int main(int argc, char **argv) {
                 case SDL_SCANCODE_F1: handle(MI_CONTROLS); break;
                 case SDL_SCANCODE_F2: handle(g_set.layout == LAYOUT_STACKED ? MI_SIDE : MI_STACKED); break;
                 case SDL_SCANCODE_F3: { int i = 0; while (i < 5 && sizes[i] != g_set.window_scale) i++; handle(MI_SIZE1 + (i + 1) % 6); break; }
+                case SDL_SCANCODE_F4: handle(MI_CHEATS); break;
                 case SDL_SCANCODE_F9: handle(MI_SWAP); break;
                 case SDL_SCANCODE_F11: handle(MI_FULL); break;
                 case SDL_SCANCODE_F12: handle(MI_SHOT); break;
@@ -276,7 +343,7 @@ int main(int argc, char **argv) {
                 SDL_ConvertEventToRenderCoordinates(ren, &ev);
                 float x = ev.type == SDL_EVENT_MOUSE_MOTION ? ev.motion.x : ev.button.x, y = ev.type == SDL_EVENT_MOUSE_MOTION ? ev.motion.y : ev.button.y;
                 SDL_FRect t, b; screen_rects(&t, &b);
-                if (!ed_open && ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) mouse = 1;
+                if (!ed_open && !ch_open && ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev.button.button == SDL_BUTTON_LEFT && x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) mouse = 1;
                 if (ev.type == SDL_EVENT_MOUSE_BUTTON_UP && ev.button.button == SDL_BUTTON_LEFT) mouse = 0;
                 int tx = (int)(x - b.x), ty = (int)(y - b.y);
                 if (tx < 0) tx = 0; if (tx > 255) tx = 255; if (ty < 0) ty = 0; if (ty > 191) ty = 191;
@@ -287,11 +354,11 @@ int main(int argc, char **argv) {
         }
         for (int id; (id = menu_poll()); ) handle(id);
         if (!running) break;
-        int idle = paused || ed_open || (g_set.pause_unfocused && !focused);
+        int idle = paused || ed_open || ch_open || (g_set.pause_unfocused && !focused);
         touch_down = mouse && !idle;
         if (!idle) {
             uint16_t ext; host_keys = poll_keys(&ext); host_ext = ext;
-            run_frame();
+            run_frame(); cheats_apply();
             if (++save_tick >= 120) { save_tick = 0; rt_eeprom_flush(); }          /* a crash never loses more than ~2 s of saving */
         }
         audio_pump(idle);
@@ -301,6 +368,7 @@ int main(int argc, char **argv) {
         SDL_FRect t, b; screen_rects(&t, &b);
         SDL_RenderTexture(ren, tex[0], NULL, &t); SDL_RenderTexture(ren, tex[1], NULL, &b);
         if (ed_open) ed_draw();
+        if (ch_open) ch_draw();
         SDL_RenderPresent(ren);
         if (turbo && !idle) next = SDL_GetTicksNS();                                  /* fast forward: no pacing */
         else { next += frame_ns; Uint64 now = SDL_GetTicksNS(); if (next > now) SDL_DelayPrecise(next - now); else if (now - next > 4 * frame_ns) next = now; }
