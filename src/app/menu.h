@@ -6,7 +6,7 @@
 
 enum {
     MI_NONE = 0,
-    MI_PAUSE = 100, MI_TURBO, MI_RESET, MI_MUTE, MI_SHOT, MI_EXIT, MI_OPEN_GAME,
+    MI_PAUSE = 100, MI_TURBO, MI_RESET, MI_MUTE, MI_SHOT, MI_EXIT, MI_OPEN_GAME, MI_SAVE_EXPORT, MI_SAVE_IMPORT,
     MI_VOL0 = 110,                                  /* + 0..4: 100, 75, 50, 25, 0 % */
     MI_CLASSIC = 120, MI_ENHANCED, MI_RES1, MI_RES2, MI_RES4, MI_SMOOTH,
     MI_STACKED = 130, MI_SIDE, MI_WIDE, MI_SWAP, MI_INTEGER, MI_FULL,
@@ -27,5 +27,7 @@ void menu_check(int id, int on);
 void menu_enable(int id, int on);
 int menu_poll(void);                                /* the next chosen item id, or 0 */
 void menu_open_path(const char *path);              /* opens a folder or file with the shell */
+int menu_pick_file(SDL_Window *win, int save, const char *title, const char *def_name, char *out, size_t n);   /* native open/save dialog for .sav files: 1 = chosen */
+void menu_message(SDL_Window *win, const char *title, const char *text);
 void menu_relaunch(void);                           /* start this program again (used by Reset) */
 int menu_confirm(SDL_Window *win, const char *title, const char *text);   /* dark-free Yes/No box: 1 = yes */

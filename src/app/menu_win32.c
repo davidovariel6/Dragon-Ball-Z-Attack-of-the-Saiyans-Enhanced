@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <dwmapi.h>
 #include <shellapi.h>
+#include <commdlg.h>
 #include <stdio.h>
 
 #define WM_UAHDRAWMENU 0x0091
@@ -115,6 +116,15 @@ void menu_relaunch(void) {
     wchar_t cmd[2048]; wcsncpy(cmd, GetCommandLineW(), 2047); cmd[2047] = 0;
     if (CreateProcessW(NULL, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
 }
+int menu_pick_file(SDL_Window *win, int save, const char *title, const char *def_name, char *out, size_t n) {
+    wchar_t file[1024] = L"", t[200]; (void)win; if (def_name) widen(def_name, file, 1024);
+    OPENFILENAMEW o = { sizeof o }; o.hwndOwner = g_hwnd; o.lpstrFilter = L"Save files (*.sav;*.dsv)\0*.sav;*.dsv\0All files\0*.*\0";
+    o.lpstrFile = file; o.nMaxFile = 1024; o.lpstrTitle = widen(title, t, 200); o.lpstrDefExt = L"sav";
+    o.Flags = OFN_NOCHANGEDIR | OFN_EXPLORER | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST);
+    if (!(save ? GetSaveFileNameW(&o) : GetOpenFileNameW(&o))) return 0;
+    WideCharToMultiByte(CP_UTF8, 0, file, -1, out, (int)n, NULL, NULL); return 1;
+}
+void menu_message(SDL_Window *win, const char *title, const char *text) { wchar_t a[200], b[800]; (void)win; MessageBoxW(g_hwnd, widen(text, b, 800), widen(title, a, 200), MB_OK | MB_ICONINFORMATION); }
 int menu_confirm(SDL_Window *win, const char *title, const char *text) {
     wchar_t a[200], b[800]; (void)win;
     return MessageBoxW(g_hwnd, widen(text, b, 800), widen(title, a, 200), MB_YESNO | MB_ICONQUESTION) == IDYES;

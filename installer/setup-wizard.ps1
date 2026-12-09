@@ -1,5 +1,5 @@
 # Dragon Ball Z - Attack of the Saiyans Enhanced: setup wizard (dark). Started by Install.bat in the project folder.
-# Pages: welcome, ROM, folder, options, installing (tools\prepare.ps1 does the work), done. Runs on the PowerShell that ships with Windows 10/11.
+# Pages: welcome, ROM, folder, options, installing (installer\prepare.ps1 does the work), done. Runs on the PowerShell that ships with Windows 10/11.
 #   -Test  load the functions only (no window), for checking them
 param([switch]$Test)
 
@@ -41,7 +41,7 @@ function Test-Folder([string]$Path) {
         if (Test-Under $full $root) { $r.Ok = $false; $r.Text = "Windows protects this folder: the game couldn't save there. Choose another one, such as your Documents."; return $r }
     }
     foreach ($od in @($env:OneDrive, $env:OneDriveConsumer, $env:OneDriveCommercial)) { if (Test-Under $full $od) { $r.OneDrive = $true } }
-    if (Test-Path -LiteralPath (Join-Path $full 'tools\prepare.ps1')) { $r.Existing = $true }
+    if (Test-Path -LiteralPath (Join-Path $full 'installer\prepare.ps1')) { $r.Existing = $true }
     try {
         $drive = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($full))
         if ($drive.AvailableFreeSpace -lt 6GB -and -not $r.Existing) { $r.Ok = $false; $r.Text = "This drive has only $([math]::Round($drive.AvailableFreeSpace / 1GB, 1)) GB free; setup needs about 6 GB (build tools and the build)."; return $r }
@@ -53,7 +53,7 @@ function Test-Folder([string]$Path) {
     return $r
 }
 function Resolve-PickedFolder([string]$Picked) {
-    if (Test-Path -LiteralPath (Join-Path $Picked 'tools\prepare.ps1')) { return $Picked }
+    if (Test-Path -LiteralPath (Join-Path $Picked 'installer\prepare.ps1')) { return $Picked }
     if ((Split-Path -Leaf $Picked) -ieq $FolderName) { return $Picked }
     return (Join-Path $Picked $FolderName)
 }
@@ -63,7 +63,7 @@ function Copy-Project([string]$Dest) {
     $src = [IO.Path]::GetFullPath($Project).TrimEnd('\'); $dst = [IO.Path]::GetFullPath($Dest).TrimEnd('\')
     if ($src -ieq $dst) { return }
     New-Item -ItemType Directory -Force -Path $dst | Out-Null
-    & robocopy.exe $src $dst /E /XD .git build game target extracted rom saves screenshots /XF settings.ini controls.ini dbz.sav /NFL /NDL /NJH /NJS /NP | Out-Null
+    & robocopy.exe $src $dst /E /XD .git build deps game target extracted rom saves screenshots dev /XF settings.ini controls.ini dbz.sav /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Copying the files to $dst failed (robocopy $LASTEXITCODE)." }
 }
 function New-Shortcut([string]$Lnk, [string]$Target, [string]$Arguments, [string]$WorkDir, [string]$Icon, [string]$Description) {
@@ -84,14 +84,15 @@ function Add-Shortcuts([string]$Dest, [bool]$Desktop, [bool]$StartMenu) {
         New-Shortcut (Join-Path $sm "$ShortName.lnk") $exe '' $game "$exe,0" "Play $AppName"
         New-Shortcut (Join-Path $sm 'Save files.lnk') $game '' $game '' 'The folder with your save file, settings and screenshots'
         $ps = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        New-Shortcut (Join-Path $sm "Uninstall $ShortName.lnk") $ps "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $Dest 'tools\uninstall.ps1')`"" $Dest '' "Remove $AppName"
+        $ws = Join-Path $env:windir 'System32\wscript.exe'
+        New-Shortcut (Join-Path $sm "Uninstall $ShortName.lnk") $ws "`"$(Join-Path $Dest 'installer\launch-hidden.vbs')`" `"$(Join-Path $Dest 'installer\uninstall.ps1')`"" $Dest '' "Remove $AppName"
     }
 }
 function Register-Uninstall([string]$Dest) {
     $ps = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
     New-Item -Force -Path $UninstallKey | Out-Null
     $v = @{ DisplayName = $AppName; DisplayIcon = (Join-Path $Dest 'game\dbz.exe'); InstallLocation = $Dest; Publisher = 'DBZ Enhanced'
-            UninstallString = "`"$ps`" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $Dest 'tools\uninstall.ps1')`"" }
+            UninstallString = "`"$(Join-Path $env:windir 'System32\wscript.exe')`" `"$(Join-Path $Dest 'installer\launch-hidden.vbs')`" `"$(Join-Path $Dest 'installer\uninstall.ps1')`"" }
     foreach ($k in $v.Keys) { Set-ItemProperty -Path $UninstallKey -Name $k -Value $v[$k] }
     Set-ItemProperty -Path $UninstallKey -Name NoModify -Value 1 -Type DWord
     Set-ItemProperty -Path $UninstallKey -Name NoRepair -Value 1 -Type DWord
@@ -233,7 +234,7 @@ function Show-Install {
     Copy-Project $state.Folder
     $state.Log = Join-Path $env:TEMP 'dbz-setup.log'; $state.Err = Join-Path $env:TEMP 'dbz-setup-err.log'
     $ps = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $state.Proc = Start-Process $ps -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $state.Folder 'tools\prepare.ps1')`"", '-Rom', "`"$($state.Rom)`"", '-Dest', "`"$($state.Folder)`"") -WindowStyle Hidden -PassThru -RedirectStandardOutput $state.Log -RedirectStandardError $state.Err
+    $state.Proc = Start-Process $ps -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $state.Folder 'installer\prepare.ps1')`"", '-Rom', "`"$($state.Rom)`"", '-Dest', "`"$($state.Folder)`"") -WindowStyle Hidden -PassThru -RedirectStandardOutput $state.Log -RedirectStandardError $state.Err
     $null = $state.Proc.Handle                      # keeps the exit code readable after the process ends
     $t = New-Object System.Windows.Forms.Timer; $t.Interval = 700; $state.Timer = $t; $script:t = $t
     $t.Add_Tick({

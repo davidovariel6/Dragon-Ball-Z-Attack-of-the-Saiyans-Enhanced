@@ -1,5 +1,5 @@
 # Builds the PC game from the user's own ROM inside an installed project folder. Called by the setup wizard (or by hand):
-#   powershell -File tools\prepare.ps1 -Rom "C:\path\game.nds" [-Dest <folder with this project>]
+#   powershell -File installer\prepare.ps1 -Rom "C:\path\game.nds" [-Dest <folder with this project>]
 # Output lines starting with "== " are the progress steps the wizard shows.
 param(
     [Parameter(Mandatory = $true)][string]$Rom,
@@ -54,7 +54,7 @@ if (-not (Test-Tool 'clang')) {
 Update-Path
 foreach ($t in 'cargo', 'clang') { if (-not (Test-Tool $t)) { throw "$t was installed but is not found. Restart setup (or sign out and in again)." } }
 
-$sdlDir = Join-Path $Dest "tools\sdl3\SDL3-$($Sdl.Version)"
+$sdlDir = Join-Path $Dest "deps\sdl3\SDL3-$($Sdl.Version)"
 if (-not (Test-Path (Join-Path $sdlDir 'include\SDL3\SDL.h'))) {
     Write-Output '   Downloading SDL3 (window and input library)'
     $zip = Join-Path $env:TEMP "sdl3-$($Sdl.Version).zip"
@@ -62,9 +62,9 @@ if (-not (Test-Path (Join-Path $sdlDir 'include\SDL3\SDL.h'))) {
     $sha = [Security.Cryptography.SHA256]::Create(); $fs = [IO.File]::OpenRead($zip)
     try { $h = ([BitConverter]::ToString($sha.ComputeHash($fs)) -replace '-', '').ToLower() } finally { $fs.Close() }
     if ($h -ne $Sdl.Sha256) { Remove-Item $zip -Force; throw "The SDL3 download does not match its checksum ($h). Try again later." }
-    New-Item -ItemType Directory -Force -Path (Join-Path $Dest 'tools\sdl3') | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $Dest 'deps\sdl3') | Out-Null
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $out = Join-Path $Dest 'tools\sdl3'; if (Test-Path $sdlDir) { Remove-Item -Recurse -Force $sdlDir }
+    $out = Join-Path $Dest 'deps\sdl3'; if (Test-Path $sdlDir) { Remove-Item -Recurse -Force $sdlDir }
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, $out)
     Remove-Item $zip -Force
 }
@@ -82,7 +82,7 @@ if ($LASTEXITCODE -ne 0) { throw 'The ROM could not be read (is it a Nintendo DS
 
 Write-Output '== Recompiling the game code'
 if (Test-Path build) { Remove-Item -Recurse -Force build }
-& cmd.exe /c ".\build_runtime.bat"
+& cmd.exe /c ".\scripts\build.bat"
 if ($LASTEXITCODE -ne 0) { throw 'Building the game failed (see the log).' }
 if (-not (Test-Path 'build\dbz.exe')) { throw 'The game program was not built (SDL3 missing?).' }
 

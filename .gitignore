@@ -20,3 +20,18 @@ CLAUDE.local.md
 AGENTS.md
 .claude/
 saves/
+
+# build, test and development files: local only, never on GitHub
+dev/
+deps/
+tests/
+test-results/
+*.ppm
+*.wav
+*.log
+*.pyc
+__pycache__/
+screenshots/
+settings.ini
+controls.ini
+usrcheat.dat

@@ -1,5 +1,5 @@
 //! ARMv5TE (ARM mode) instruction -> C statement lifter.
-//! Generated code uses the runtime macros from runtime/arm_rt.h:
+//! Generated code uses the runtime macros from src/core/arm_rt.h:
 //!   R[n] registers, c->n/z/cf/vf/q flags, RD8/16/32 and WR8/16/32 memory access.
 //! A block function returns the next pc (bit0 set = Thumb state).
 

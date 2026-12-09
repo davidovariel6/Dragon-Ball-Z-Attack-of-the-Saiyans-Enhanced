@@ -96,6 +96,21 @@ static void handle(int id) {
     case MI_MUTE: g_set.mute = !g_set.mute; break;
     case MI_RESET: if (menu_confirm(win, "Reset", "Restart the game? Anything that is not saved in the game is lost.")) { rt_eeprom_flush(); menu_relaunch(); running = 0; } break;
     case MI_SHOT: screenshot(); break;
+    case MI_SAVE_EXPORT: {
+        char out[1024], def[64]; time_t now = time(NULL); strftime(def, sizeof def, "dbz-save-%Y%m%d.sav", localtime(&now));
+        if (menu_pick_file(win, 1, "Export the save file", def, out, sizeof out)) {
+            const char *e = rt_eeprom_export(out);
+            menu_message(win, "Export save file", e ? e : "The save file was exported.\nIt holds everything saved at a save point in the game.");
+        }
+        break; }
+    case MI_SAVE_IMPORT: {
+        char in[1024];
+        if (menu_pick_file(win, 0, "Import a save file", NULL, in, sizeof in)) {
+            if (!menu_confirm(win, "Import save file", "Replace your current save with this file?\nThe current save is kept as dbz.sav.bak. The game restarts.")) break;
+            const char *e = rt_eeprom_import(in);
+            if (e) menu_message(win, "Import save file", e); else { menu_relaunch(); running = 0; }
+        }
+        break; }
     case MI_EXIT: running = 0; break;
     case MI_OPEN_GAME: menu_open_path(base); break;
     case MI_OPEN_SETTINGS: { char p[700]; snprintf(p, sizeof p, "%ssettings.ini", base); settings_save(); menu_open_path(p); break; }
@@ -167,7 +182,7 @@ int main(int argc, char **argv) {
     if (g_set.fullscreen) set_fullscreen(1);
 
     const Uint64 frame_ns = 1000000000ull * 263 * 355 * 6 / 33513982ull;   /* 59.8261 Hz: 263 lines x 355 dots x 6 cycles at 33.514 MHz */
-    Uint64 next = SDL_GetTicksNS(), fps_t = next; unsigned fps_n = 0;
+    Uint64 next = SDL_GetTicksNS(), fps_t = next; unsigned fps_n = 0, save_tick = 0;
     while (running) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
@@ -212,6 +227,7 @@ int main(int argc, char **argv) {
         if (!idle) {
             uint16_t ext; host_keys = poll_keys(&ext); host_ext = ext;
             run_frame();
+            if (++save_tick >= 120) { save_tick = 0; rt_eeprom_flush(); }          /* a crash never loses more than ~2 s of saving */
         }
         audio_pump(idle);
         rt_render_screens(fb[0], fb[1]);

@@ -48,6 +48,8 @@ uint32_t auxspi_read(int cpu, uint32_t off, int size);
 void auxspi_write(int cpu, uint32_t off, uint32_t v, int size);
 void rt_eeprom_init(const char *save_path);
 void rt_eeprom_flush(void);
+const char *rt_eeprom_export(const char *path);   /* NULL on success, otherwise an error text */
+const char *rt_eeprom_import(const char *path);   /* replaces the save (the old one becomes .bak); the game must be restarted afterwards */
 void machine_tick(void);                 /* once per scanline: VBlank/HBlank/VCount IRQs, timers */
 void dma_write_hook(int cpu, uint32_t off, int size);   /* call after a DMA register write */
 void dma_card_trigger(int cpu, uint32_t words);

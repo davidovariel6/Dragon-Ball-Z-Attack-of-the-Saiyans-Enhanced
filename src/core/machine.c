@@ -226,6 +226,23 @@ void rt_eeprom_init(const char *save_path) {
 void rt_eeprom_flush(void) {
     if (ee_path && ee_dirty) { FILE *f = fopen(ee_path, "wb"); if (f) { fwrite(eeprom, 1, EE_SIZE, f); fclose(f); } ee_dirty = 0; }
 }
+/* Save export / import. A .sav is the raw 64 KiB; DeSmuME's .dsv (raw + 122 byte footer) is accepted too. Returns 0 on success, else a message. */
+const char *rt_eeprom_export(const char *path) {
+    rt_eeprom_flush(); FILE *f = fopen(path, "wb"); if (!f) return "The file cannot be written.";
+    size_t n = fwrite(eeprom, 1, EE_SIZE, f); fclose(f); return n == EE_SIZE ? NULL : "The file could not be written completely.";
+}
+const char *rt_eeprom_import(const char *path) {
+    FILE *f = fopen(path, "rb"); if (!f) return "The file cannot be opened.";
+    static uint8_t buf[EE_SIZE + 4096]; size_t n = fread(buf, 1, sizeof buf, f); fclose(f);
+    if (n != EE_SIZE && !(n > EE_SIZE && n <= EE_SIZE + 512)) return "This is not a save file of this game (a .sav is exactly 64 KiB).";
+    int blank = 1; for (size_t i = 0; i < 4096; i++) if (buf[i] != 0xFF && buf[i] != 0) { blank = 0; break; }
+    if (blank) return "The file is empty (no save data in it).";
+    if (ee_path) {                                                   /* keep the current save as .bak */
+        char bak[1024]; snprintf(bak, sizeof bak, "%s.bak", ee_path); rt_eeprom_flush(); FILE *a = fopen(ee_path, "rb");
+        if (a) { FILE *b = fopen(bak, "wb"); if (b) { static uint8_t cur[EE_SIZE]; size_t m = fread(cur, 1, EE_SIZE, a); fwrite(cur, 1, m, b); fclose(b); } fclose(a); }
+    }
+    memcpy(eeprom, buf, EE_SIZE); ee_dirty = 1; rt_eeprom_flush(); return NULL;
+}
 static uint8_t ee_byte(uint8_t in, int last) {
     uint8_t out = 0xFF;
     if (!ee_loaded) rt_eeprom_init(NULL);
