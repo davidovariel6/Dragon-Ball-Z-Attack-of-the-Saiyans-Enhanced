@@ -228,7 +228,7 @@ static void handle(int id) {
     case MI_CONTROLS: ed_open = !ed_open; ed_wait = 0; if (ed_open && ch_open) handle(MI_CHEATS); if (!ed_open) controls_save(); break;
     case MI_ABOUT: { char vt[300] = "", vp[800], m[1400]; snprintf(vp, sizeof vp, "%sversion.txt", base); FILE *vf = fopen(vp, "r");
         if (vf) { size_t n = fread(vt, 1, sizeof vt - 1, vf); vt[n] = 0; fclose(vf); }
-        snprintf(m, sizeof m, APP_TITLE " " APP_VERSION "\nGame code %.4s\n\nA native PC version of the Nintendo DS game, recompiled from your own ROM.\nNo game files are included.\n\n%s\n" REPO_URL, ram + 0x3FFE00 + 0xC, vt);
+        snprintf(m, sizeof m, APP_TITLE " " APP_VERSION "\nGame code %.4s\n\nA native PC version of the Nintendo DS game, recompiled from your own ROM.\nNo game files are included.\n\nLicense: GNU GPL v3 or later (LICENSE and NOTICE in the project)\n%s\n" REPO_URL, ram + 0x3FFE00 + 0xC, vt);
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "About", m, win); break; }
     case MI_SMOOTH: g_set.smooth = !g_set.smooth; apply_layout(0); break;
     case MI_STACKED: g_set.layout = LAYOUT_STACKED; apply_layout(1); break;

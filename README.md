@@ -2,7 +2,7 @@
 
 # Dragon Ball Z: Attack of the Saiyans Enhanced
 
-**The Nintendo DS game as a native Windows program, built on your PC from your own cartridge dump.**
+**The Nintendo DS game as a native program for Windows (and Linux / Steam Deck), built on your PC from your own cartridge dump.**
 
 [![Release](https://img.shields.io/github/v/release/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced?style=flat-square&color=2b6cb0&include_prereleases)](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/total?style=flat-square&color=2f855a)](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/releases)
@@ -11,7 +11,7 @@
 [![Status](https://img.shields.io/badge/status-work%20in%20progress-b7791f?style=flat-square)](docs/ROADMAP.md)
 [![Written in](https://img.shields.io/badge/written%20in-C%20%2B%20Rust-b7791f?style=flat-square)](#how-it-works)
 
-[Download](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/archive/refs/heads/main.zip) &nbsp;|&nbsp; [Install](#install) &nbsp;|&nbsp; [Playing](#playing) &nbsp;|&nbsp; [Status](#status) &nbsp;|&nbsp; [How it works](#how-it-works) &nbsp;|&nbsp; [Roadmap](docs/ROADMAP.md)
+[Download](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/releases/latest) &nbsp;|&nbsp; [Install](#install) &nbsp;|&nbsp; [Playing](#playing) &nbsp;|&nbsp; [Status](#status) &nbsp;|&nbsp; [How it works](#how-it-works) &nbsp;|&nbsp; [Roadmap](docs/ROADMAP.md)
 
 </div>
 
@@ -31,16 +31,31 @@ The ROM and everything extracted from it are never part of this repository.
 
 ## Install
 
-You need a Windows 10 or 11 PC (64-bit), about 6 GB free, an internet connection, and a `.nds` file made from **your own** *Dragon Ball Z: Attack of the Saiyans* (Europe or USA) cartridge. The game is not included and this project cannot give it to you.
+**What you need:** a Windows 10 or 11 PC (64-bit) with about 6 GB free space and an internet connection, and a `.nds` file made from **your own** *Dragon Ball Z: Attack of the Saiyans* cartridge (Europe or USA). The game is not included and this project cannot give it to you. Nothing of the game is downloaded: the installer builds it on your PC from your ROM.
 
-1. Download the project: **[main.zip](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/archive/refs/heads/main.zip)** (or a release zip once there is one) and extract it.
-2. Double-click **`Install.bat`**.
-3. Pick your ROM, the folder to install into and the shortcuts. The first install takes **10 to 20 minutes** (the build tools are installed once); Windows may ask for permission, choose **Yes**.
-4. Press **Play now**.
+### Windows
 
-If Windows says **"Windows protected your PC"**: **More info**, then **Run anyway**.
+1. Open the **[latest release](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/releases/latest)** and, under **Assets**, download **`release-<version>.zip`**.
+   Use that file, **not** *Source code (zip)* and not the green *Code > Download ZIP* button: those are the raw repository and miss the version stamp and the release checks.
+2. Extract it: right-click the zip, **Extract All...**, then open the new folder.
+3. Double-click **`Install.bat`**. A setup window opens.
+4. Choose your **ROM** (the `.nds` file), the **folder** to install into and the **shortcuts** you want, then click **Install**.
+5. Wait. The first install takes **10 to 20 minutes**: it installs the free build tools once (Visual Studio C++ build tools, Rust, LLVM, SDL3) and builds the game from your ROM. Windows may ask for permission to install them: choose **Yes**.
+6. Press **Play now**. Later, start the game from the **desktop / Start menu shortcut**.
 
-To remove everything use the *Uninstall* shortcut (or *Apps > Installed apps*). It can keep your save and settings.
+If Windows says **"Windows protected your PC"** when you start `Install.bat`: click **More info**, then **Run anyway**.
+
+### Linux and Steam Deck
+
+1. Download `release-<version>.zip` from the **[latest release](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/releases/latest)** the same way and extract it.
+2. Install Rust ([rustup.rs](https://rustup.rs)), a C compiler (`clang` or `gcc`) and the SDL3 development files (or set `SDL3_DIR`).
+3. In a terminal in the extracted folder: `./Install.sh "/path/to/your game.nds"`. The game ends up in `game/` (run `game/dbz`; on a Steam Deck add it as a non-Steam game).
+
+### Update and uninstall
+
+- **Update:** download the newer `release-<version>.zip`, extract it and run `Install.bat` again (it keeps your settings and saves), or run `Update.bat` in a git checkout.
+- **Uninstall:** use the *Uninstall* shortcut or *Apps > Installed apps*. It can keep your save and settings.
+- Both game versions work; a USA game and a Europe game each need their own install folder.
 
 ## Playing
 
@@ -56,7 +71,9 @@ To remove everything use the *Uninstall* shortcut (or *Apps > Installed apps*). 
 | P | Pause |
 | F2 / F3 / F9 / F11 | Layout / window size / swap screens / fullscreen |
 | F12 | Screenshot |
-| F1 | Shows this list in the game |
+| F4 | Cheats window |
+| F10 | Report a bug (collects screenshot, settings and a save copy) |
+| F1 | Controls editor (keyboard and gamepad) |
 
 Everything else is in the menu bar. Saves, settings and screenshots are in the game folder (*Game > Open the game folder*). *Game > Export save file...* and *Import save file...* move your progress between PCs or from an emulator.
 
@@ -67,12 +84,11 @@ Work in progress. The full list, what is verified and what is next is in the **[
 | Area | State |
 |---|---|
 | Boot, 2D and 3D rendering, input, touch | Working |
-| Audio | Working, checked by numbers only (not by ear yet) |
+| Audio | Working |
 | Saves (in game, export, import) | Working |
 | Installer, uninstaller | Working |
 | Battles, all later chapters | Not tested yet |
-| 3D extras (toon, fog, edge marking, anti-aliasing) | Missing |
-| USA version, cheats, gamepad | Working |
+| USA version, cheats (with a message speed cheat), gamepad | Working |
 | Save slots, bug report, update check | Working |
 | Widescreen layout | Working |
 | Linux / Steam Deck (`Install.sh`) | Builds and runs (tested under WSL) |
@@ -106,7 +122,7 @@ Needs Rust (MSVC), the Visual Studio C++ build tools, LLVM (clang) and the SDL3 
 
 | Path | What |
 |---|---|
-| `Install.bat` | Starts the installer |
+| `Install.bat`, `Install.sh`, `Update.bat` | Start the installer (Windows / Linux), rebuild after an update |
 | `src/core`, `src/app` | Runtime and front end |
 | `tools/` | `ndsx` and `armlift` (Rust) |
 | `installer/` | Wizard, build driver, uninstaller |

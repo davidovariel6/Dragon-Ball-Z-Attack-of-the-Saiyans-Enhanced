@@ -128,6 +128,7 @@ void rt_mrc15_flags(Cpu *c, int cp, int op1, int crn, int crm, int op2);
 void rt_mcr(Cpu *c, int cp, int op1, int crn, int crm, int op2, uint32_t v);
 void rt_swi(Cpu *c, uint32_t num);
 void rt_undefined(Cpu *c, uint32_t addr, uint32_t word);
-extern uint8_t cheat_shift[2];            /* see machine.c */
+extern uint8_t cheat_shift[3];            /* see machine.c */
+uint32_t rt_msg_delay(uint32_t frames);       /* "Faster messages" cheat: the frames the message parser waits after a letter */
 void rt_glyph_done(Cpu *c);                /* ... and at its end */
 void rt_glyph_hook(Cpu *c);                /* HD text: called at the entry of the game's glyph routine (text.c) */

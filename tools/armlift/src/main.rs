@@ -149,6 +149,9 @@ fn main() {
     // its one unconditional `pop {r3-fp, pc}` is the end of a glyph: HD text finishes the glyph there
     let glyph_exit: u32 = if glyph_entry != 0 { (0..0xC0u32).map(|k| glyph_entry + 4 * k).find(|&a| word(&d, a) == 0xE8BD_8FF8).unwrap_or(0) } else { 0 };
     if name == "arm9" { eprintln!("glyph routine at {glyph_entry:08X}, end {glyph_exit:08X}"); }
+    // the message parser's delay after each letter: `add r0, r2, #0x3000 / ldrb r0, [r0, #0xce2] / cmp r0, #0` (same words in both builds); the "Faster messages" cheat shortens it
+    let msg_delay: u32 = if name == "arm9" { (0..d.len().saturating_sub(11)).step_by(4).find(|&o| word_at(&d, o) == 0xE282_0A03 && word_at(&d, o + 4) == 0xE5D0_0CE2 && word_at(&d, o + 8) == 0xE350_0000).map(|o| 0x0200_0000 + o as u32 + 4).unwrap_or(0) } else { 0 };
+    if name == "arm9" { eprintln!("message delay load at {msg_delay:08X}"); }
     let mut decls = String::from("#pragma once\n#include \"arm_rt.h\"\n");
     let mut tabs: Vec<String> = regs.iter().enumerate().map(|(i, _)| format!("static const ArmBlock {name}_tab{i}[] = {{\n")).collect();
     for (fi, chunk) in blocks.chunks(BLOCKS_PER_FILE).enumerate() {
@@ -172,6 +175,7 @@ fn main() {
                     Some(k) if l.code.contains("r = a + b;") => body.push_str(&l.code.replace("r = a + b;", &format!("r = a + (b << cheat_shift[{k}]);"))),
                     _ => body.push_str(&l.code),
                 }
+                if ad == msg_delay && ad != 0 { body.push_str("  R[0] = rt_msg_delay(R[0]);\n"); }
                 if l.ends { break; }
                 ad += 4;
                 if leaders.contains(&ad) || !insns.contains_key(&ad) { writeln!(body, "  return 0x{ad:08X}u;").unwrap(); break; }

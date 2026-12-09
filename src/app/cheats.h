@@ -8,7 +8,7 @@ typedef struct {
     int folder, one_only;       /* folder; only one code of it may be on */
     int parent;                 /* index of the folder, or -1 */
     int on, open;               /* code enabled / folder expanded */
-    int hook, hook_shift;       /* experience (0) / AP (1) multiplier: runs through cheat_shift[] instead of patching code; -1 = none */
+    int hook, hook_shift;       /* experience (0) / AP (1) multiplier, message speed (2): runs through cheat_shift[] instead of patching code; -1 = none */
     int unsupported;            /* patches the game's program code or uses DS hardware: cannot work here (the program is recompiled, not interpreted) */
     uint32_t *words; int nwords;
 } Cheat;

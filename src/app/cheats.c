@@ -6,6 +6,7 @@
 #include <string.h>
 
 Cheat *g_cheats; int g_ncheats;
+static int ci_has(const char *h, const char *n) { size_t l = strlen(n); for (; *h; h++) { size_t k = 0; while (k < l && h[k] && (h[k] | 32) == (n[k] | 32)) k++; if (k == l) return 1; } return 0; }
 static char ini[700], title[160];
 const char *cheats_title(void) { return title; }
 
@@ -44,9 +45,8 @@ static void ini_load(void) {
     fclose(f);
 }
 
-int cheats_load(const char *dat, const char *game, uint32_t crc, const char *ini_path) {
-    free_all(); snprintf(ini, sizeof ini, "%s", ini_path);
-    FILE *f = fopen(dat, "rb"); if (!f) return 0;
+static void load_db(const char *dat, const char *game, uint32_t crc) {
+    FILE *f = fopen(dat, "rb"); if (!f) return;
     uint8_t hd[16]; uint64_t offs[20000]; uint32_t crcs[20000]; char ids[20000][4]; int n = 0;
     fseek(f, 0, SEEK_END); long fsz = ftell(f);
     for (long p = 0x100; n < 20000; p += 16) {
@@ -56,33 +56,49 @@ int cheats_load(const char *dat, const char *game, uint32_t crc, const char *ini
     }
     int pick = -1;
     for (int i = 0; i < n; i++) if (!memcmp(ids[i], game, 4) && (pick < 0 || crcs[i] == crc)) pick = i;
-    if (pick < 0 || offs[pick] >= (uint64_t)fsz) { fclose(f); return 0; }
+    if (pick < 0 || offs[pick] >= (uint64_t)fsz) { fclose(f); return; }
     uint64_t end = (uint64_t)fsz; for (int i = 0; i < n; i++) if (offs[i] > offs[pick] && offs[i] < end) end = offs[i];
-    size_t sz = (size_t)(end - offs[pick]); if (sz < 64 || sz > ((size_t)64 << 20)) { fclose(f); return 0; }
-    uint8_t *d = malloc(sz + 8); if (!d || fseek(f, (long)offs[pick], SEEK_SET)) { free(d); fclose(f); return 0; }
+    size_t sz = (size_t)(end - offs[pick]); if (sz < 64 || sz > ((size_t)64 << 20)) { fclose(f); return; }
+    uint8_t *d = malloc(sz + 8); if (!d || fseek(f, (long)offs[pick], SEEK_SET)) { free(d); fclose(f); return; }
     sz = fread(d, 1, sz, f); fclose(f); memset(d + sz, 0, 8);
     size_t p = 0;
 /* bounded: the text must end inside the buffer, otherwise the entry is cut off at the end of the data */
 #define CSTR(align) ({ const char *s = (const char *)d + p; const void *z = p < sz ? memchr(s, 0, sz - p) : NULL; if (!z) { p = sz; s = ""; } else { p += (const char *)z - s + 1; if (align) p = (p + 3) & ~(size_t)3; } s; })
     char *t = dup_clean(CSTR(1)); snprintf(title, sizeof title, "%s", t); free(t);
-    if (p + 36 > sz) { free(d); return 0; }
+    if (p + 36 > sz) { free(d); return; }
     int items = d[p] | d[p + 1] << 8; p += 4 + 32;
-    int folder = -1, left = 0;
+    int folder = -1, left = 0, skip_left = 0;                     /* skip_left: children of a folder that is left out */
     for (int i = 0; i < items && p + 4 <= sz && g_ncheats < CHEATS_MAX; i++) {   /* CHEATS_MAX keeps the front end's list array large enough */
         int count = d[p] | d[p + 1] << 8, flags = d[p + 2] | d[p + 3] << 8; p += 4;
         char *name = dup_clean(CSTR(0)), *note = dup_clean(CSTR(1));
+        int bl = ci_has(name, "backlight");                  /* the DS backlight codes mean nothing on a PC: left out */
         if (flags & 0x1000) {
+            if (bl) { free(name); free(note); skip_left = count; continue; }
             Cheat *c = add(); c->name = *name ? name : strdup("Codes"); if (*name) ; else free(name); c->note = note; c->folder = 1; c->one_only = (flags & 0x100) != 0;
             folder = g_ncheats - 1; left = count; if (!count) folder = -1; continue;
         }
         if (p + 4 > sz) { free(name); free(note); break; }
         size_t nw = rd_u32(d + p) & 0xFFFFFF; p += 4;
         if (nw > (sz - p) / 4) { free(name); free(note); break; }               /* more words than the file holds: stop here */
+        if (bl || skip_left > 0) { if (skip_left > 0) skip_left--; free(name); free(note); p += 4 * nw; continue; }
         Cheat *c = add(); c->name = *name ? name : strdup("Code"); if (!*name) free(name); c->note = note;
         c->nwords = (int)(nw & ~(size_t)1); c->words = malloc(4 * (nw + 1)); for (size_t k = 0; k < nw; k++) c->words[k] = rd_u32(d + p + 4 * k); p += 4 * nw;
         if (folder >= 0) { c->depth = 1; c->parent = folder; if (--left <= 0) folder = -1; }
     }
     free(d);
+}
+
+/* codes of our own (not in the R4 database): they work through hooks in the recompiled code */
+static void add_extras(void) {
+    Cheat *f = add(); f->name = strdup("Message speed"); f->note = strdup("Letters of the dialogue appear faster"); f->folder = 1; f->one_only = 1; int fi = g_ncheats - 1;
+    static const struct { const char *name, *note; int shift; } x[2] = { { "Faster messages", "Three letters per tick instead of one (hold R for the game's own fast text)", 1 }, { "Instant messages", "Every letter at once (until the next pause in the text)", 2 } };
+    for (int i = 0; i < 2; i++) { Cheat *c = add(); c->name = strdup(x[i].name); c->note = strdup(x[i].note); c->depth = 1; c->parent = fi; c->hook = 2; c->hook_shift = x[i].shift; }
+}
+
+int cheats_load(const char *dat_path, const char *game, uint32_t hdr_crc, const char *ini_path) {
+    free_all(); snprintf(ini, sizeof ini, "%s", ini_path);
+    load_db(dat_path, game, hdr_crc);
+    add_extras();
     int codes = 0; for (int i = 0; i < g_ncheats; i++) codes += !g_cheats[i].folder;
     cheats_classify_all(); ini_load();
     return codes;
@@ -182,7 +198,7 @@ void cheats_classify_all(void) {
     for (int i = 0; i < g_ncheats; i++) if (!g_cheats[i].folder) classify(&g_cheats[i], code_end);
 }
 void cheats_apply(void) {
-    cheat_shift[0] = cheat_shift[1] = 0;
+    cheat_shift[0] = cheat_shift[1] = cheat_shift[2] = 0;
     for (int i = 0; i < g_ncheats; i++) if (g_cheats[i].on && g_cheats[i].hook >= 0) cheat_shift[g_cheats[i].hook] = g_cheats[i].hook_shift;
     for (int i = 0; i < g_ncheats; i++) if (g_cheats[i].on && g_cheats[i].words && !g_cheats[i].unsupported && g_cheats[i].hook < 0) run_code(g_cheats[i].words, g_cheats[i].nwords);
 }

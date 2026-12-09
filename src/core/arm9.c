@@ -14,7 +14,7 @@ static int log_budget = 40;
 uint32_t watch_lo, watch_hi;
 uint32_t vw_lo, vw_hi; int vw_n = 1000;                      /* DBZ_VW=lo,hi (hex bus addresses): print who writes there (debug aid for the HD text work) */
 static void vw_hit(uint32_t a, uint32_t v, int sz) {
-    if (v == 0 || vw_n++ > 60) return; CpuCtx *c = &arm9_ctx; fprintf(stderr, "[vw] wr%d %08X <= %X  r0-3 %08X %08X %08X %08X blocks:", sz * 8, a, v, c->cpu.r[0], c->cpu.r[1], c->cpu.r[2], c->cpu.r[3]);
+    if ((v == 0 && getenv("DBZ_VWZERO") == NULL) || vw_n++ > 60) return; CpuCtx *c = &arm9_ctx; fprintf(stderr, "[vw] wr%d %08X <= %X  r0-3 %08X %08X %08X %08X blocks:", sz * 8, a, v, c->cpu.r[0], c->cpu.r[1], c->cpu.r[2], c->cpu.r[3]);
     for (int i = 1; i <= 6; i++) fprintf(stderr, " %08X", c->trace[(c->trace_i - i) & 1023]); { uint32_t d[12]; memcpy(d, io9 + 0xB0, 48); fprintf(stderr, " | dma0-3 sad/dad/cnt %08X %08X %08X, %08X %08X %08X", d[0], d[1], d[2], d[3], d[4], d[5]); }
     fprintf(stderr, "\n");
 }

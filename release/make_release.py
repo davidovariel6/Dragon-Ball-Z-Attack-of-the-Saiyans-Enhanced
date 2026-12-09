@@ -266,11 +266,12 @@ def make_notes(version, extra, digest=None):
     nv = roadmap_part("Not verified yet")
     if nv:
         lines += ["## Not verified yet (known limits)", "", nv, ""]
+    lines += ["## License", "", "GNU General Public License v3 or later: [LICENSE](https://github.com/%s/blob/main/LICENSE), game and trademark notice in [NOTICE](https://github.com/%s/blob/main/NOTICE)." % (REPO, REPO), ""]
     lines += ["## Install", "",
               "**This download contains no game and no game program**: only the source of the project. You need your own copy (a `.nds` file) of "
               "*%s* (Europe or USA). The installer builds the game on your PC from your ROM." % "Dragon Ball Z: Attack of the Saiyans",
               "",
-              "Download `release-%s.zip`, extract it, then on Windows double-click `Install.bat`; on Linux / Steam Deck run `./Install.sh \"/path/to/your.nds\"`. "
+              "Download `release-%s.zip` from the Assets below (not *Source code (zip)*), extract it, then on Windows double-click `Install.bat`; on Linux / Steam Deck run `./Install.sh \"/path/to/your.nds\"`. "
               "Installing again over an older version rebuilds the game; your settings and saves stay." % version, ""]
     if digest:
         lines += ["## Check the download", "",

@@ -14,6 +14,7 @@
 #define MAXC 4
 #define NINST 8192
 
+unsigned long long rt_frame_no;                 /* set by the test harness (debug logs only) */
 int rt_hd_text;                                 /* set by the front end (settings hd_text) */
 typedef struct { uint32_t id; uint16_t ch; int16_t x, y; uint8_t w, h; uint8_t canvas; uint16_t npix; } Inst;
 static uint32_t cbase[MAXC]; static int ncanvas;
@@ -39,11 +40,19 @@ static void flush_pending(void) {
     }
 }
 
+/* the message parser waits `frames` after each letter (normally one game tick, so one letter per two frames, and the parser only goes on to the next letter once the wait is
+   over). cheat_shift[2]: 1 = faster: two of every three letters get no wait, so three letters per tick; 2 = instant: no wait at all (until the next pause in the text). */
+uint32_t rt_msg_delay(uint32_t frames) {
+    static unsigned n;
+    if (cheat_shift[2] == 1) return (++n % 3) ? 0 : frames;
+    return cheat_shift[2] >= 2 ? 0 : frames;
+}
 void rt_glyph_done(Cpu *c) { (void)c; if (rt_hd_text) flush_pending(); }          /* the glyph routine finished: what it changed in its cell is exactly the letter */
 void rt_glyph_hook(Cpu *c) {
     static int log = -1, n, from; if (log < 0) { log = getenv("DBZ_GLYPHLOG") != NULL; from = log ? atoi(getenv("DBZ_GLYPHLOG")) : 0; }
     uint32_t d = c->r[1], arg = a9_rd32(c->r[13]);
-    if (log && gx_frames >= from && n++ < 60) fprintf(stderr, "[glyph] x %u y %u char %u canvas %08X w %d h %d\n", c->r[2], c->r[3], arg, a9_rd32(d), (int16_t)a9_rd16(d + 0x14), (int16_t)a9_rd16(d + 0x16));
+    if (log && gx_frames >= from && n++ < 100000) fprintf(stderr, "[glyph] f %d rf %llu x %u y %u char %u canvas %08X w %d h %d\n", gx_frames, rt_frame_no, c->r[2], c->r[3], arg, a9_rd32(d), (int16_t)a9_rd16(d + 0x14), (int16_t)a9_rd16(d + 0x16));
+    { static int tl = -1; if (tl < 0) tl = getenv("DBZ_GLYPHTRACE") != NULL; if (tl && gx_frames == atoi(getenv("DBZ_GLYPHTRACE")) && c->r[2] == 16) { fprintf(stderr, "[gtrace] lr %08X sp %08X blocks:", c->r[14], c->r[13]); for (int i = 1; i <= 40; i++) fprintf(stderr, " %08X", arm9_ctx.trace[(arm9_ctx.trace_i - i) & 1023]); fprintf(stderr, "\n"); } }
     if (!rt_hd_text) return;
     flush_pending();
     uint32_t base = a9_rd32(d); int w = (int16_t)a9_rd16(d + 0x14), h = (int16_t)a9_rd16(d + 0x16);
@@ -57,6 +66,7 @@ void rt_glyph_hook(Cpu *c) {
 
 /* the canvas is copied to VRAM by DMA: remember which RAM range goes where, so the 2D renderer can find the canvas behind a layer */
 void rt_text_note_dma(uint32_t src, uint32_t dst, uint32_t len) {
+    { static int lg = -1; if (lg < 0) lg = getenv("DBZ_DMALOG") != NULL; if (lg && (dst >> 24) == 6 && (src >> 24) == 2) fprintf(stderr, "[dma] f %d %08X -> %08X len %X\n", gx_frames, src, dst, len); }
     if (!rt_hd_text || (dst >> 24) != 6 || (src >> 24) != 2 || len < 0x1000) return;
     for (int i = 0; i < ndma; i++) if (dma[i].dst == dst) { dma[i].src = src; dma[i].len = len; return; }
     if (ndma < 24) { dma[ndma].src = src; dma[ndma].dst = dst; dma[ndma].len = len; ndma++; }
