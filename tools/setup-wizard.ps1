@@ -224,16 +224,18 @@ function Show-Options {
 function Show-Install {
     $title.Text = 'Installing...'; $subtitle.Text = 'This takes a while the first time. You can leave this window open and do something else.'
     $steps = @('Build tools (installed once)', 'Reading your ROM', 'Recompiling the game code', 'Putting the game together')
-    $labels = @(); for ($i = 0; $i -lt $steps.Count; $i++) { $labels += (New-Label ("   o  " + $steps[$i]) ($i * (S 28)) (S 26)) }
-    $trackBg = New-Object System.Windows.Forms.Panel; $trackBg.SetBounds(0, (S 125), (S 612), (S 12)); $trackBg.BackColor = $cPanel
-    $fill = New-Object System.Windows.Forms.Panel; $fill.SetBounds(0, 0, 0, (S 12)); $fill.BackColor = $cAccent; $trackBg.Controls.Add($fill); $body.Controls.Add($trackBg)
-    $line = New-Label 'Starting...' (S 145) (S 50) -Color $cDim
+    $script:labels = @(); for ($i = 0; $i -lt $steps.Count; $i++) { $script:labels += (New-Label ("   o  " + $steps[$i]) ($i * (S 28)) (S 26)) }
+    $script:trackBg = $trackBg = New-Object System.Windows.Forms.Panel; $trackBg.SetBounds(0, (S 125), (S 612), (S 12)); $trackBg.BackColor = $cPanel
+    $script:fill = $fill = New-Object System.Windows.Forms.Panel; $fill.SetBounds(0, 0, 0, (S 12)); $fill.BackColor = $cAccent; $trackBg.Controls.Add($fill); $body.Controls.Add($trackBg)
+    $script:line = New-Label 'Starting...' (S 145) (S 50) -Color $cDim
+    $script:steps = $steps
     $btnBack.Enabled = $false; $btnNext.Enabled = $false; $btnCancel.Text = 'Cancel'
     Copy-Project $state.Folder
     $state.Log = Join-Path $env:TEMP 'dbz-setup.log'; $state.Err = Join-Path $env:TEMP 'dbz-setup-err.log'
     $ps = Join-Path $env:windir 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $state.Proc = Start-Process $ps -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $state.Folder 'tools\prepare.ps1')`"", '-Rom', "`"$($state.Rom)`"", '-Dest', "`"$($state.Folder)`"") -WindowStyle Hidden -PassThru -RedirectStandardOutput $state.Log -RedirectStandardError $state.Err
-    $t = New-Object System.Windows.Forms.Timer; $t.Interval = 700; $state.Timer = $t
+    $null = $state.Proc.Handle                      # keeps the exit code readable after the process ends
+    $t = New-Object System.Windows.Forms.Timer; $t.Interval = 700; $state.Timer = $t; $script:t = $t
     $t.Add_Tick({
         $txt = ''; try { $fsr = [IO.File]::Open($state.Log, 'Open', 'Read', 'ReadWrite'); $sr = New-Object IO.StreamReader($fsr); $txt = $sr.ReadToEnd(); $sr.Close() } catch { }
         $p = Read-Progress $txt
@@ -251,7 +253,7 @@ function Show-Install {
                 $btnBack.Enabled = $true; $btnCancel.Text = 'Close'
             }
         }
-    }.GetNewClosure())
+    })
     $t.Start()
 }
 function Show-Done {
@@ -286,5 +288,23 @@ $btnCancel.Add_Click({
 $form.AllowDrop = $true
 $form.Add_DragEnter({ if ($_.Data.GetDataPresent([Windows.Forms.DataFormats]::FileDrop)) { $_.Effect = 'Copy' } })
 $form.Add_DragDrop({ $f = $_.Data.GetData([Windows.Forms.DataFormats]::FileDrop); if ($state.Page -eq 1 -and $f) { & $script:dropCheck $f[0] } })
+# test mode (DBZ_SETUP_AUTO=<report dir>): the wizard clicks through itself, saves a picture of every page and a report, then closes. No mouse needed.
+if ($env:DBZ_SETUP_AUTO) {
+    $rep = $env:DBZ_SETUP_AUTO; New-Item -ItemType Directory -Force -Path $rep | Out-Null
+    $script:seen = -1; $script:ticks = 0; $script:shotDone = @{}
+    function Save-Page([string]$name) { $b = New-Object System.Drawing.Bitmap($form.ClientSize.Width, $form.ClientSize.Height); $form.DrawToBitmap($b, (New-Object System.Drawing.Rectangle(0, 0, $b.Width, $b.Height))); $b.Save((Join-Path $rep "$name.png")); $b.Dispose() }
+    $auto = New-Object System.Windows.Forms.Timer; $auto.Interval = 800
+    $auto.Add_Tick({
+        $script:ticks++
+        $key = "$($state.Page)-$($title.Text)"
+        if (-not $script:shotDone[$key]) { $script:shotDone[$key] = 1; Save-Page ("page{0}-{1}" -f $state.Page, ($title.Text -replace '[^A-Za-z]', '')); Add-Content (Join-Path $rep 'report.txt') "page $($state.Page): $($title.Text) | next=$($btnNext.Enabled)" }
+        if ($title.Text -eq 'Something went wrong') { Add-Content (Join-Path $rep 'report.txt') "FAIL: $($script:line.Text)"; $auto.Stop(); $form.Close(); return }
+        if ($script:ticks -gt 1500) { Add-Content (Join-Path $rep 'report.txt') 'FAIL: timeout'; $auto.Stop(); $form.Close(); return }
+        if ($state.Page -eq 4) { return }                                  # installing: wait
+        if ($state.Page -eq 5) { $state.Play = $false; Add-Content (Join-Path $rep 'report.txt') 'DONE'; $auto.Stop(); $btnNext.PerformClick(); return }
+        if ($btnNext.Enabled) { $btnNext.PerformClick() }
+    })
+    $auto.Start()
+}
 Go-Page 0
 [void]$form.ShowDialog()

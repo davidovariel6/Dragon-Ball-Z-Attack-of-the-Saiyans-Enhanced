@@ -63,7 +63,9 @@ if (-not (Test-Path (Join-Path $sdlDir 'include\SDL3\SDL.h'))) {
     try { $h = ([BitConverter]::ToString($sha.ComputeHash($fs)) -replace '-', '').ToLower() } finally { $fs.Close() }
     if ($h -ne $Sdl.Sha256) { Remove-Item $zip -Force; throw "The SDL3 download does not match its checksum ($h). Try again later." }
     New-Item -ItemType Directory -Force -Path (Join-Path $Dest 'tools\sdl3') | Out-Null
-    Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $Dest 'tools\sdl3') -Force
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $out = Join-Path $Dest 'tools\sdl3'; if (Test-Path $sdlDir) { Remove-Item -Recurse -Force $sdlDir }
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $out)
     Remove-Item $zip -Force
 }
 $env:SDL3_DIR = $sdlDir

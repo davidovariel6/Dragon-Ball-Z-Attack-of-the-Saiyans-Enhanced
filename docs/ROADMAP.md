@@ -10,6 +10,8 @@
 ## Current state (2026-12-09)
 Game boots, title screen with 3D logo, intro runs, 60 fps. Menu entries marked "planned" are greyed out placeholders (Enhanced mode, 2x/4x resolution, widescreen).
 
+Installer tests (no mouse): `powershell -File tests\wizard-test.ps1` then `tests\uninstall-test.ps1` (verified 2026-12-09: all pages, install, shortcuts, uninstall).
+
 ## Next steps
 1. Audio: ARM7 sound channels + mixer -> SDL audio stream; wire volume/mute menu items.
 2. Play on: first battle, field, save/load; fix whatever 3D/2D features are missing (toon/specular/fog/edge marking/AA, window/blend/mosaic effects, master brightness, BOX_TEST/POS_TEST).
