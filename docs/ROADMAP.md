@@ -36,7 +36,7 @@
 
 - **Extract / analyse / lift / runtime.** The real game boots, plays the intro, runs Gohan's house, Master Roshi's briefing and the Kame House island at 60 fps. Notes: [ANALYSIS.md](ANALYSIS.md).
 - **Application shell.** Dark SDL3 window with a native dark menu bar (Game / Graphics / View / Help), `settings.ini` + `controls.ini`, layouts (stacked, side by side, swap), window size, integer scaling, fullscreen, pause, fast forward, PNG screenshots, reset.
-- **Installer.** `Install.bat` opens a dark wizard (ROM, folder, shortcuts), installs the build tools if missing, builds the game from your ROM, makes shortcuts and an uninstaller. No console windows appear (`installer/launch-hidden.vbs`); `dbz.exe` is a GUI program.
+- **Installer.** `Install.bat` opens a dark wizard (ROM, folder, shortcuts), installs the build tools if missing, builds the game from your ROM, makes shortcuts and an uninstaller. Verified with the mouse-free wizard test: a full install runs through all pages and no console window shows up at any time (`installer/launch-hidden.vbs`); `dbz.exe` is a GUI program (it used to open a console).
 - **Save file.** The game's 64 KiB EEPROM is saved every 2 seconds and on exit. *Game > Export save file...* / *Import save file...* (accepts `.sav` and DeSmuME `.dsv`; the old save is kept as `.bak`). Verified: a save point writes the EEPROM, and an imported save makes *Continue* available on the title screen.
 - **Icon.** The game's own DS title icon (read from the ROM banner by ndsx) is embedded in `dbz.exe` and used for the window and the shortcuts.
 - **2D effects.** Master brightness (fades) and alpha / brighten / darken blending.
