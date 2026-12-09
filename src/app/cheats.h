@@ -11,6 +11,7 @@ typedef struct {
     uint32_t *words; int nwords;
 } Cheat;
 
+#define CHEATS_MAX 19999
 extern Cheat *g_cheats; extern int g_ncheats;
 int cheats_load(const char *dat_path, const char *game, uint32_t hdr_crc, const char *ini_path);   /* number of codes found (0 = none for this game) */
 void cheats_toggle(int i);      /* flips a code (and saves cheats.ini) */

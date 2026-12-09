@@ -20,7 +20,7 @@ static uint32_t fb[2][256 * 192];
 static char base[600], datadir[700], rompath[800], savepath[700];
 static int running = 1, paused, turbo, focused = 1, mouse;
 static SDL_Gamepad *pad;
-static int ch_open, ch_sel, ch_top; static char ch_q[40]; static int ch_vis[20000], ch_nvis; static int ch_codes;
+static int ch_open, ch_sel, ch_top; static char ch_q[40]; static int ch_vis[CHEATS_MAX + 1], ch_nvis; static int ch_codes;
 static char ch_dat[800], ch_ini[800];
 static int ed_open, ed_row, ed_col, ed_wait;                 /* Controls editor: open, selected row, column (0 key / 1 pad), waiting for a press */
 static const int sizes[6] = { 1, 2, 3, 4, 6, 8 };

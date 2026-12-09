@@ -54,24 +54,30 @@ int cheats_load(const char *dat, const char *game, uint32_t crc, const char *ini
     }
     int pick = -1;
     for (int i = 0; i < n; i++) if (!memcmp(ids[i], game, 4) && (pick < 0 || crcs[i] == crc)) pick = i;
-    if (pick < 0) { fclose(f); return 0; }
+    if (pick < 0 || offs[pick] >= (uint64_t)fsz) { fclose(f); return 0; }
     uint64_t end = (uint64_t)fsz; for (int i = 0; i < n; i++) if (offs[i] > offs[pick] && offs[i] < end) end = offs[i];
-    size_t sz = (size_t)(end - offs[pick]); uint8_t *d = malloc(sz + 8); fseek(f, (long)offs[pick], SEEK_SET); sz = fread(d, 1, sz, f); fclose(f); memset(d + sz, 0, 8);
+    size_t sz = (size_t)(end - offs[pick]); if (sz < 64 || sz > ((size_t)64 << 20)) { fclose(f); return 0; }
+    uint8_t *d = malloc(sz + 8); if (!d || fseek(f, (long)offs[pick], SEEK_SET)) { free(d); fclose(f); return 0; }
+    sz = fread(d, 1, sz, f); fclose(f); memset(d + sz, 0, 8);
     size_t p = 0;
-#define CSTR(align) ({ const char *s = (const char *)d + p; p += strlen(s) + 1; if (align) p = (p + 3) & ~(size_t)3; s; })
+/* bounded: the text must end inside the buffer, otherwise the entry is cut off at the end of the data */
+#define CSTR(align) ({ const char *s = (const char *)d + p; const void *z = p < sz ? memchr(s, 0, sz - p) : NULL; if (!z) { p = sz; s = ""; } else { p += (const char *)z - s + 1; if (align) p = (p + 3) & ~(size_t)3; } s; })
     char *t = dup_clean(CSTR(1)); snprintf(title, sizeof title, "%s", t); free(t);
+    if (p + 36 > sz) { free(d); return 0; }
     int items = d[p] | d[p + 1] << 8; p += 4 + 32;
     int folder = -1, left = 0;
-    for (int i = 0; i < items && p + 4 < sz; i++) {
+    for (int i = 0; i < items && p + 4 <= sz && g_ncheats < CHEATS_MAX; i++) {   /* CHEATS_MAX keeps the front end's list array large enough */
         int count = d[p] | d[p + 1] << 8, flags = d[p + 2] | d[p + 3] << 8; p += 4;
         char *name = dup_clean(CSTR(0)), *note = dup_clean(CSTR(1));
         if (flags & 0x1000) {
             Cheat *c = add(); c->name = *name ? name : strdup("Codes"); if (*name) ; else free(name); c->note = note; c->folder = 1; c->one_only = (flags & 0x100) != 0;
             folder = g_ncheats - 1; left = count; if (!count) folder = -1; continue;
         }
-        int nw = rd_u32(d + p) & 0xFFFFFF; p += 4;
+        if (p + 4 > sz) { free(name); free(note); break; }
+        size_t nw = rd_u32(d + p) & 0xFFFFFF; p += 4;
+        if (nw > (sz - p) / 4) { free(name); free(note); break; }               /* more words than the file holds: stop here */
         Cheat *c = add(); c->name = *name ? name : strdup("Code"); if (!*name) free(name); c->note = note;
-        c->nwords = nw & ~1; c->words = malloc(4 * (nw + 1)); for (int k = 0; k < nw; k++) c->words[k] = rd_u32(d + p + 4 * k); p += 4 * nw;
+        c->nwords = (int)(nw & ~(size_t)1); c->words = malloc(4 * (nw + 1)); for (size_t k = 0; k < nw; k++) c->words[k] = rd_u32(d + p + 4 * k); p += 4 * nw;
         if (folder >= 0) { c->depth = 1; c->parent = folder; if (--left <= 0) folder = -1; }
     }
     free(d);
@@ -104,6 +110,7 @@ static void run_code(const uint32_t *w, int n) {
     struct { int start; uint32_t left; } loop = { -1, 0 };
     for (int i = 0; i + 1 < n; i += 2) {
         uint32_t a = w[i], y = w[i + 1], op = a >> 28, x = a & 0x0FFFFFFF;
+        if (op == 0xE && (uint64_t)(y + 7) / 8 * 2 > (uint64_t)(n - (i + 2))) break;      /* a patch longer than the code: stop */
         if (skip) { skip--; if (op == 0xE) i += (y + 7) / 8 * 2; continue; }      /* a failed condition skips one line */
         switch (op) {
         case 0: w32(x + off, y); break;
@@ -136,7 +143,7 @@ static void run_code(const uint32_t *w, int n) {
             }
             break;
         case 14: { uint32_t dst = x + off; const uint8_t *src = (const uint8_t *)&w[i + 2]; for (uint32_t k = 0; k < y; k++) w8(dst + k, src[k]); i += (y + 7) / 8 * 2; break; }
-        case 15: { uint32_t src = off, dst = x; for (uint32_t k = 0; k < y; k++) w8(dst + k, m8(src + k)); break; }
+        case 15: { uint32_t src = off, dst = x; if (y > 0x400000) y = 0x400000; for (uint32_t k = 0; k < y; k++) w8(dst + k, m8(src + k)); break; }
         }
     }
 }
