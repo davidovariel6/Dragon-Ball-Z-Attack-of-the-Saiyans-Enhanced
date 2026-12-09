@@ -167,15 +167,15 @@ static void upd_start(void) { SDL_SetAtomicInt(&upd_state, 0); SDL_Thread *t = S
 static int upd_job;                                                    /* 0 none, 1 working in the background, 2 ready to install */
 static int upd_pct; static char upd_msg[200], upd_root[700];
 static int upd_spawn(const char *mode, int wait_for_exit) {
-    char script[900], tag[48]; snprintf(tag, sizeof tag, "%s", upd_tag); snprintf(upd_root, sizeof upd_root, "%s..", base);
+    char script[900], tag[48], gdir[700]; snprintf(tag, sizeof tag, "%s", upd_tag); snprintf(gdir, sizeof gdir, "%s", base); { size_t n = strlen(gdir); while (n > 1 && (gdir[n - 1] == '/' || gdir[n - 1] == '\\')) gdir[--n] = 0; } snprintf(upd_root, sizeof upd_root, "%s..", base);
 #ifdef _WIN32
     snprintf(script, sizeof script, "%s/installer/update.ps1", upd_root);
     if (!exists(script)) return 0;
-    const char *args[] = { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Mode", mode, "-Tag", tag, "-Dest", upd_root, wait_for_exit ? "-WaitProcess" : "-Quiet", wait_for_exit ? "dbz" : "1", NULL };
+    const char *args[] = { "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Mode", mode, "-Tag", tag, "-Dest", upd_root, "-GameDir", gdir, wait_for_exit ? "-WaitProcess" : "-Quiet", wait_for_exit ? "dbz" : "1", NULL };
 #else
     snprintf(script, sizeof script, "%s/Update.sh", upd_root);
     if (!exists(script)) return 0;
-    const char *args[] = { "sh", script, mode, tag, upd_root, NULL }; (void)wait_for_exit;
+    const char *args[] = { "sh", script, mode, tag, upd_root, gdir, NULL }; (void)wait_for_exit;
 #endif
     SDL_PropertiesID pr = SDL_CreateProperties();
     SDL_SetPointerProperty(pr, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)args);
@@ -216,12 +216,20 @@ static void upd_ask(int manual) {
         else menu_message(win, "Check for updates", "No published release was found (or there is no internet connection).\nYou have version " APP_VERSION ".");
     }
 }
-static void upd_draw(void) {                                           /* progress strip at the bottom of the window */
-    if (upd_job != 1) return; int w, h; layout_size(&w, &h);
-    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 14, 14, 18, 225); SDL_FRect bar = { 0, h - 34.0f, (float)w, 34 }; SDL_RenderFillRect(ren, &bar);
-    char b[160]; snprintf(b, sizeof b, "Updating to %s: %.*s", upd_tag, w / 8 - 22, upd_msg); SDL_SetRenderDrawColor(ren, 230, 230, 120, 255); SDL_RenderDebugText(ren, 4, h - 30.0f, b);
-    SDL_SetRenderDrawColor(ren, 60, 60, 70, 255); SDL_FRect bg = { 4, h - 14.0f, (float)w - 8, 8 }; SDL_RenderFillRect(ren, &bg);
-    SDL_SetRenderDrawColor(ren, 80, 200, 120, 255); SDL_FRect fg = { 4, h - 14.0f, ((float)w - 8) * (upd_pct < 0 ? 0 : upd_pct > 100 ? 100 : upd_pct) / 100.0f, 8 }; SDL_RenderFillRect(ren, &fg);
+static void upd_draw(void) {                                           /* progress panel at the bottom of the window: title + percent, the step wrapped on two lines, a bar */
+    if (upd_job != 1) return; int w, h; layout_size(&w, &h); int cols = w / 8 - 2; if (cols > 60) cols = 60;
+    float y0 = h - 58.0f;
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 10, 10, 14, 250); SDL_FRect bar = { 0, y0, (float)w, 58 }; SDL_RenderFillRect(ren, &bar);
+    SDL_SetRenderDrawColor(ren, 80, 200, 120, 255); SDL_FRect top = { 0, y0, (float)w, 1 }; SDL_RenderFillRect(ren, &top);
+    char b[160]; snprintf(b, sizeof b, "Updating to %s  %d%%", upd_tag, upd_pct < 0 ? 0 : upd_pct > 100 ? 100 : upd_pct);
+    SDL_SetRenderDrawColor(ren, 255, 255, 255, 255); SDL_RenderDebugText(ren, 6, y0 + 5, b);
+    const char *t = upd_msg; SDL_SetRenderDrawColor(ren, 190, 225, 255, 255);
+    for (int line = 0; line < 2 && *t; line++) {
+        while (*t == ' ') t++; int len = (int)strlen(t); if (len > cols) { len = cols; while (len > 0 && t[len] != ' ') len--; if (!len) len = cols; }
+        snprintf(b, sizeof b, "%.*s", len, t); SDL_RenderDebugText(ren, 6, y0 + 18 + 11.0f * line, b); t += len;
+    }
+    SDL_SetRenderDrawColor(ren, 60, 60, 72, 255); SDL_FRect bg = { 6, y0 + 44, (float)w - 12, 8 }; SDL_RenderFillRect(ren, &bg);
+    SDL_SetRenderDrawColor(ren, 80, 200, 120, 255); SDL_FRect fg = { 6, y0 + 44, ((float)w - 12) * (upd_pct < 0 ? 0 : upd_pct > 100 ? 100 : upd_pct) / 100.0f, 8 }; SDL_RenderFillRect(ren, &fg);
 }
 static void check_update(void) {                                       /* from the menu: asks right now */
     SDL_SetAtomicInt(&upd_state, upd_fetch()); upd_ask(1);
@@ -482,6 +490,9 @@ int main(int argc, char **argv) {
     { SDL_AudioSpec spec = { SDL_AUDIO_S16, 2, 32768 }; astream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
       if (astream) { audio_apply(); SDL_ResumeAudioStreamDevice(astream); } else fprintf(stderr, "audio: %s\n", SDL_GetError()); }
     apply_layout(1); sync_menu(); ch_load();
+    { char sp[800], buf[400] = { 0 }; snprintf(sp, sizeof sp, "%s../update/status.txt", base); FILE *f = fopen(sp, "r");      /* an update that failed while the game was closed */
+      if (f) { size_t n = fread(buf, 1, sizeof buf - 1, f); fclose(f); buf[n] = 0;
+        if (!strncmp(buf, "error\n", 6)) { char *t = strchr(buf + 6, '\n'); if (t) { t++; t[strcspn(t, "\r\n")] = 0; char m[500]; snprintf(m, sizeof m, "The last update did not finish:\n%s\n\nThe game was started with the files you had. Details: update/update.log", t); menu_message(win, "Update", m); } SDL_RemovePath(sp); } } }
     int upd_shown = 0; if (g_set.update_check && argc < 3) upd_start(); else SDL_SetAtomicInt(&upd_state, 3);
     if (g_set.fullscreen) set_fullscreen(1);
 

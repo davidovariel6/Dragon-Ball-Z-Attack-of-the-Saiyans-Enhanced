@@ -2,7 +2,7 @@
 # Linux / Steam Deck updater, started by the game's update window (same protocol as installer/update.ps1):
 #   sh Update.sh stage <tag> <project folder>    download + build in update/stage while the game runs; progress in update/status.txt
 #   sh Update.sh finish <tag> <project folder>   after the game closed: keep the old version in update/previous/<ver>, swap the files in, start the game
-MODE="$1"; TAG="$2"; DEST="${3:-$(cd "$(dirname "$0")" && pwd)}"
+MODE="$1"; TAG="$2"; DEST="${3:-$(cd "$(dirname "$0")" && pwd)}"; GAME="${4:-$DEST/game}"      # GAME: where dbz lives (<project>/game, or <project>/build in a development tree)
 REPO="mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced"
 cd "$DEST" || exit 1
 mkdir -p update; LOG=update/update.log
@@ -31,12 +31,13 @@ if [ "$MODE" = stage ]; then
 else
   sleep 2
   [ -x update/stage/game/dbz ] || fail "There is no prepared update."
+  DATA="$GAME/data"; [ -d "$DATA" ] || { [ -d extracted ] && DATA=extracted; }
   OLD="$(cat VERSION 2>/dev/null || echo unknown)"; PREV="update/previous/$OLD"; rm -rf "$PREV"; mkdir -p "$PREV/game"
   for p in $PARTS; do [ -e "$p" ] && cp -a "$p" "$PREV/"; done
-  cp -a game/dbz game/version.txt "$PREV/game/" 2>/dev/null
+  cp -a "$GAME/dbz" "$GAME/version.txt" "$PREV/game/" 2>/dev/null
   for p in $PARTS; do [ -e "update/stage/$p" ] && { rm -rf "$p"; cp -a "update/stage/$p" "$p"; }; done
-  cp -f update/stage/game/dbz game/dbz; cp -f update/stage/game/version.txt game/version.txt
-  rm -rf game/data; mv update/stage/game/data game/data
+  cp -f update/stage/game/dbz "$GAME/dbz"; cp -f update/stage/game/version.txt "$GAME/version.txt"
+  rm -rf "$DATA"; mv update/stage/game/data "$DATA"
   rm -rf update/stage; echo "updated $OLD -> $TAG" >> "$LOG"
-  (cd game && nohup ./dbz >/dev/null 2>&1 &)
+  (cd "$GAME" && nohup ./dbz >/dev/null 2>&1 &)
 fi

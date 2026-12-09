@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory = $true)][ValidateSet('Stage', 'Finish')][string]$Mode,
     [Parameter(Mandatory = $true)][string]$Tag,
     [string]$Dest = (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)),
+    [string]$GameDir = '',
     [string]$WaitProcess = '',
     [string]$Quiet = ''
 )
@@ -15,6 +16,7 @@ $env:PSModulePath = "$env:USERPROFILE\Documents\WindowsPowerShell\Modules;$env:P
 $ProgressPreference = 'SilentlyContinue'
 $Repo = 'mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced'
 $Dest = [IO.Path]::GetFullPath($Dest)
+if (-not $GameDir) { $GameDir = Join-Path $Dest 'game' }; $GameDir = [IO.Path]::GetFullPath($GameDir)     # where dbz.exe lives: <project>\game when installed, <project>\build in a development tree
 $Upd = Join-Path $Dest 'update'; $Stage = Join-Path $Upd 'stage'
 New-Item -ItemType Directory -Force -Path $Upd | Out-Null
 $Log = Join-Path $Upd 'update.log'; $StatusFile = Join-Path $Upd 'status.txt'
@@ -79,7 +81,7 @@ try {
         if (Test-Path $prev) { Remove-Item -Recurse -Force $prev }
         New-Item -ItemType Directory -Force -Path (Join-Path $prev 'game') | Out-Null
         foreach ($p in $Parts) { $s = Join-Path $Dest $p; if (Test-Path $s) { Copy-Item -LiteralPath $s -Destination $prev -Recurse -Force } }
-        $game = Join-Path $Dest 'game'
+        $game = $GameDir; $dataDir = Join-Path $game 'data'; if (-not (Test-Path $dataDir) -and (Test-Path (Join-Path $Dest 'extracted'))) { $dataDir = Join-Path $Dest 'extracted' }     # a development tree keeps the data in <project>\extracted
         foreach ($f in 'dbz.exe', 'SDL3.dll', 'version.txt') { $s = Join-Path $game $f; if (Test-Path $s) { Copy-Item -LiteralPath $s -Destination (Join-Path $prev 'game') -Force } }
         try {
             foreach ($p in $Parts) {
@@ -89,8 +91,8 @@ try {
                 else { Copy-Item -LiteralPath $s -Destination $d -Force }
             }
             foreach ($f in 'dbz.exe', 'SDL3.dll', 'version.txt') { Copy-Item -LiteralPath (Join-Path $sg $f) -Destination (Join-Path $game $f) -Force }
-            $data = Join-Path $game 'data'; if (Test-Path $data) { Remove-Item -Recurse -Force $data }
-            Move-Item -LiteralPath (Join-Path $sg 'data') -Destination $data -Force
+            if (Test-Path $dataDir) { Remove-Item -Recurse -Force $dataDir }
+            Move-Item -LiteralPath (Join-Path $sg 'data') -Destination $dataDir -Force
         } catch {
             Add-Content $Log "swap failed, restoring: $_"
             foreach ($p in $Parts) { $s = Join-Path $prev $p; if (Test-Path $s) { $d = Join-Path $Dest $p; if (Test-Path $d) { Remove-Item -Recurse -Force $d }; Copy-Item -LiteralPath $s -Destination $d -Recurse -Force } }
@@ -103,5 +105,6 @@ try {
     }
 } catch {
     St 'error' 0 ($_.Exception.Message)
+    if ($Mode -eq 'Finish') { $exe = Join-Path $GameDir 'dbz.exe'; if (Test-Path $exe) { Start-Process -FilePath $exe -WorkingDirectory $GameDir } }     # never leave the player without a game
     exit 1
 }

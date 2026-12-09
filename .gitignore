@@ -36,3 +36,6 @@ settings.ini
 controls.ini
 usrcheat.dat
 dist/
+
+# in-game updater work folder (staged build with game data, backups, status): local only
+update/
