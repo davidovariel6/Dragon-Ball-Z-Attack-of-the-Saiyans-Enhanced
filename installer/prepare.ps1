@@ -77,6 +77,10 @@ if ([IO.Path]::GetFullPath($Rom) -ne [IO.Path]::GetFullPath($romTarget)) {
     Get-ChildItem -LiteralPath $romDir -Filter *.nds -ErrorAction SilentlyContinue | Remove-Item -Force
     Copy-Item -LiteralPath $Rom -Destination $romTarget -Force
 }
+$romSha = (Get-FileHash -Algorithm SHA1 -LiteralPath $romTarget).Hash.ToLower()
+$knownRoms = @{ '38514326cb14ab397028e80d8c093749940ef5be' = 'Europe (BRPP)'; 'b5d8ebbc8813db68270ea02f0e581f6005f54736' = 'USA (BRPE)' }
+if ($knownRoms.ContainsKey($romSha)) { Write-Output "   $($knownRoms[$romSha]): the dump the game was tested with" }
+else { Write-Output "   This ROM ($romSha) is not one of the dumps the game was tested with: it may still work if it is a BRPP or BRPE ROM." }
 & cargo run --release -p ndsx -- $romTarget
 if ($LASTEXITCODE -ne 0) { throw 'The ROM could not be read (is it a Nintendo DS ROM?).' }
 
@@ -97,4 +101,6 @@ if (Test-Path (Join-Path $Dest '.git')) {                       # a development 
     Move-Item -LiteralPath (Join-Path $Dest 'extracted') -Destination $data -Force
     Remove-Item -Recurse -Force 'build', 'target' -ErrorAction SilentlyContinue      # the lifted code is derived from the ROM: not kept around
 }
+$ver = if (Test-Path (Join-Path $Dest 'VERSION')) { (Get-Content (Join-Path $Dest 'VERSION') -Raw).Trim() } else { '?' }
+Set-Content -LiteralPath (Join-Path $game 'version.txt') -Value @("version $ver", "built $((Get-Date).ToString('yyyy-MM-dd'))", "rom sha1 $romSha") -Encoding ASCII
 Write-Output '== Done'

@@ -4,9 +4,9 @@
 
 **Where DBZ Attack of the Saiyans Enhanced stands and what comes next.**
 
-![Done](https://img.shields.io/badge/done-13-2f855a?style=flat-square)
+![Done](https://img.shields.io/badge/done-14-2f855a?style=flat-square)
 ![In progress](https://img.shields.io/badge/in%20progress-2-b7791f?style=flat-square)
-![Planned](https://img.shields.io/badge/planned-4-4a5568?style=flat-square)
+![Planned](https://img.shields.io/badge/planned-3-4a5568?style=flat-square)
 
 *Last updated: 2026-12-09*
 
@@ -30,7 +30,7 @@
 | 10 | Enhanced mode (hi-res 3D) | ⬜ Planned |
 | 11 | Widescreen | ✅ Done (layout) |
 | 12 | Save slots, bug report, update check | ✅ Done |
-| 13 | Installer polish, Linux / Steam Deck | ⬜ Planned |
+| 13 | Installer polish, Linux / Steam Deck | ✅ Done |
 
 ## Done
 
@@ -49,6 +49,8 @@
 - **USA ROM (BRPE).** Both releases are supported: `armlift` reads the ARM9 layout from the NitroSDK module parameters and knows both builds' code limits, the cheat hooks are found by instruction words, the wizard accepts BRPP and BRPE, the front end picks the ROM matching the built game and refuses the other release with a clear message. One game folder per release (run the installer again for the other). Verified: the USA ROM lifts, links and runs the intro, Gohan's house and its dialogue in the headless harness; `dbz.exe` starts with it (`scripts/build.bat` takes `EXTRACTED` / `BUILD` / `BOOT` for a second build).
 - **Save slots, bug report, update check.** *Game > Save slot* 1 to 5 (own save file each, `dbz.sav` is slot 1; switching asks and restarts), *Help > Report a bug...* (F10: a folder `bugreports/<time>` with a screenshot, settings, active cheats and a copy of the save, opened for you, plus a pointer to the GitHub issues), *Help > Check for updates...* (asks the GitHub releases API, offers the download page when a newer tag exists). Verified: a configured slot makes the game use `dbz-slot3.sav`. Not verified: the menu dialogs, the bug report folder and the update check against a real release (the repository is private, so the check says "no published release").
 - **Widescreen layout.** *View > Widescreen* (F2 cycles stacked / side by side / widescreen): the big DS screen in the middle of a 16:9 window, the other one small in a corner (4 corners, 25 / 33 / 50 % wide, opacity 100 / 75 / 50 / 25 %), *Dynamic* hides the small screen when the mouse rests. Swap (F9) trades the roles; touch input follows the scaled screen. Verified by screenshot (title screen). Note: this is a layout; the game itself still draws its 4:3 picture, a wider field of view for the 3D scenes is not part of it.
+- **Installer polish.** `VERSION` file and a `game/version.txt` stamp (version, build date, ROM SHA-1) shown in *Help > About*; the installer checks the ROM against the two tested dumps (EU / USA SHA-1) and warns about others; `Update.bat` pulls the project (git checkout) and rebuilds the game from `rom\game.nds`.
+- **Linux / Steam Deck.** `Install.sh <rom>`, `scripts/build.sh` (clang or gcc, SDL3 from the system or `SDL3_DIR`) and `src/app/menu_stub.c` (no menu bar: keys F1 / F2 / F4 / F10, SDL message boxes, save export / import via files in the game folder, curl for the update check). Verified: the generated code and the front end compile with gcc under WSL and the game runs there (dummy video / audio drivers) and writes its save. Not verified: `Install.sh` end to end (needs cargo there), real display / audio / gamepad on a Steam Deck.
 
 ## In progress
 
@@ -66,10 +68,8 @@
 Render the 3D at 2x to 8x on the GPU (OpenGL / SDL GPU), smooth textures.
 **HD text** like in sackchief's DQIX Enhanced (`docs/HD-TEXT.md` there): the game's letters are drawn again at full resolution with TrueType fonts. It needs the GPU compositor first: glyph routines are wrapped so every set pixel carries a tag (glyph, pixel, what was behind), the 2D line renderer reads the tags, and a compositor draws the letters from a font atlas over the picture; 16-colour textures with tagged texels are rebuilt larger for 3D text; labels that are pictures come from a hash table. So this item starts with the hi-res renderer, then the glyph routines of this game are found for the tags.
 
-### 13. Installer polish and other platforms
-Version stamp, ROM hash check, rebuild / update flow, Linux and Steam Deck.
-
 ## Not verified yet
+- `Update.bat`, the SHA-1 check output in the wizard, Linux with a real display and on a Steam Deck.
 - USA: playing on to the save point and a USA save (the scripted route is timed for the EU text), the full installer run with a USA ROM, USA cheat codes in the game.
 - Export / Import save dialogs (the code behind them is tested; the native dialogs were not opened).
 - Cheats in a real fight: that the experience / AP multipliers (shift hook) really multiply, and that the save before the Radditz fight stays healthy with cheats on (the old report of a corrupted save: the first version ran codes wrongly: after a failed key condition it ran the rest of the code unconditionally, and the per-character load / store codes used wrong addresses; this could not be reproduced headless because the first fight cannot be reached automatically). The Cheats window and the new menu by eye.
@@ -79,7 +79,7 @@ Version stamp, ROM hash check, rebuild / update flow, Linux and Steam Deck.
 ## Repository layout
 | Path | What |
 |---|---|
-| `Install.bat` | Starts the installer |
+| `Install.bat`, `Install.sh`, `Update.bat` | Start the installer (Windows / Linux), rebuild after an update |
 | `src/core` | Emulation runtime: CPUs, bus, 2D / 3D, audio |
 | `src/app` | SDL3 front end: window, menu, settings |
 | `tools/ndsx`, `tools/armlift` | Rust tools: ROM extractor, ARM-to-C lifter |

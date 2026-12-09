@@ -75,6 +75,7 @@ Work in progress. The full list, what is verified and what is next is in the **[
 | USA version, cheats, gamepad | Working |
 | Save slots, bug report, update check | Working |
 | Widescreen layout | Working |
+| Linux / Steam Deck (`Install.sh`) | Builds and runs (tested under WSL) |
 | Hi-res 3D, HD text | Planned |
 
 ## How it works
