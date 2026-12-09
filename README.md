@@ -10,6 +10,8 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-4a5568?style=flat-square)](#install)
 [![Status](https://img.shields.io/badge/status-work%20in%20progress-b7791f?style=flat-square)](docs/ROADMAP.md)
 [![Written in](https://img.shields.io/badge/written%20in-C%20%2B%20Rust-b7791f?style=flat-square)](#how-it-works)
+[![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/Vb48qwrg9B)
+[![Discord user](https://img.shields.io/badge/Discord-%40mogelpeter-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/Vb48qwrg9B)
 
 [Download](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/releases/latest) &nbsp;|&nbsp; [Install](#install) &nbsp;|&nbsp; [Playing](#playing) &nbsp;|&nbsp; [Status](#status) &nbsp;|&nbsp; [How it works](#how-it-works) &nbsp;|&nbsp; [Roadmap](docs/ROADMAP.md)
 

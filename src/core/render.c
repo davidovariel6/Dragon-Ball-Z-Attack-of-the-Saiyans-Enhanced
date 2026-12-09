@@ -244,6 +244,8 @@ void rt_render_screens(uint32_t *top, uint32_t *bottom) {
     }
 }
 
+/* test harness: DBZ_RENDERFROM renders every frame like the window does (the HD text bookkeeping runs once per rendered frame) */
+void rt_render_discard(void) { static uint32_t top[256 * 192], bot[256 * 192]; rt_render_screens(top, bot); }
 void rt_dump_screens(const char *prefix) {
     static uint32_t top[256 * 192], bot[256 * 192];
     rt_render_screens(top, bot);

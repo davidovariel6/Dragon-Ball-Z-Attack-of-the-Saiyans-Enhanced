@@ -81,13 +81,18 @@ int rt_text_vram_pixel(uint32_t vram_addr, int nib, uint32_t *ni) {
 }
 /* is the pixel (canvas c, nibble ni) a letter the HD text redraws, and does the displayed value still match what the glyph routine drew */
 static uint8_t live[NINST];                     /* per frame: the letter still has most of its pixels in the canvas */
-int rt_text_tagged(int c, uint32_t ni, int shown) { uint32_t t = tag[c][ni]; return t && (int)(t & 15) == shown && live[(t >> 4) % NINST] && inst[(t >> 4) % NINST].id == (t >> 4); }
+/* a pixel the glyph routine drew keeps its tag; it counts as a letter pixel while its own letter is alive, or - for a pixel that was only redrawn with the same value (the first
+   pass of a line drawn twice, e.g. the blue name inside a battle message) and so still carries the tag of a letter that is gone - while it lies in the cell of a live letter */
+static uint8_t cover[MAXC][CANVAS_NIB];
+int rt_text_tagged(int c, uint32_t ni, int shown) { uint32_t t = tag[c][ni]; return t && (int)(t & 15) == shown && ((live[(t >> 4) % NINST] && inst[(t >> 4) % NINST].id == (t >> 4)) || cover[c][ni]); }
 void rt_text_begin_frame(void) {
     if (!rt_hd_text) return;
     flush_pending();
     static uint16_t valid[NINST]; memset(valid, 0, sizeof valid);
     for (int c = 0; c < ncanvas; c++) for (uint32_t ni = 0; ni < CANVAS_NIB; ni++) { uint32_t t = tag[c][ni]; if (t && canvas_nib(c, ni) == (int)(t & 15) && inst[(t >> 4) % NINST].id == (t >> 4)) valid[(t >> 4) % NINST]++; }
     for (int i = 0; i < NINST; i++) live[i] = inst[i].npix && valid[i] * 10 >= inst[i].npix * 7;
+    memset(cover, 0, sizeof cover);
+    for (int i = 0; i < NINST; i++) if (live[i]) { const Inst *q = &inst[i]; for (int yy = 0; yy < q->h; yy++) for (int xx = 0; xx < q->w; xx++) { int x = q->x + xx, y = q->y + yy; if (x >= 0 && y >= 0 && x < 256 && y < 192) cover[q->canvas][nib_index(x, y)] = 1; } }
 }
 
 /* ---- fonts ---- */
