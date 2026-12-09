@@ -143,7 +143,13 @@ fn main() {
                 let l = match insns.get(&ad) { Some(l) => l, None => { writeln!(body, "  return 0x{ad:08X}u; /* undiscovered */").unwrap(); break; } };
                 addrs.push(ad);
                 writeln!(body, "L_{ad:08X}: /* {:08X} */", word(&d, ad)).unwrap();
-                body.push_str(&l.code);
+                // Cheat hooks: the experience / AP gain `add rX, rX, r0` of the battle result can be shifted left by the cheat multiplier (cheat_shift[]);
+                // the Action Replay codes patch this instruction in memory, which cannot work in recompiled code. ARM9 only, EU ROM addresses.
+                let hook = if name == "arm9" { match ad { 0x02058868 => Some(0), 0x02058880 => Some(1), _ => None } } else { None };
+                match hook {
+                    Some(k) if l.code.contains("r = a + b;") => body.push_str(&l.code.replace("r = a + b;", &format!("r = a + (b << cheat_shift[{k}]);"))),
+                    _ => body.push_str(&l.code),
+                }
                 if l.ends { break; }
                 ad += 4;
                 if leaders.contains(&ad) || !insns.contains_key(&ad) { writeln!(body, "  return 0x{ad:08X}u;").unwrap(); break; }

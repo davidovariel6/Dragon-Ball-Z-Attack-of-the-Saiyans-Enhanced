@@ -7,6 +7,7 @@ uint8_t ram[0x400000];
 uint8_t swram[0x8000];
 uint8_t wram7[0x10000];
 uint8_t wramcnt;
+uint8_t cheat_shift[2];                   /* cheat hooks in the lifted ARM9 code: experience and AP gain are shifted left by this much */
 uint64_t machine_clock;
 
 static const BusFns *bus[2];

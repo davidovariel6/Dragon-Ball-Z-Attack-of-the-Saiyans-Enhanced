@@ -20,7 +20,7 @@ static uint32_t fb[2][256 * 192];
 static char base[600], datadir[700], rompath[800], savepath[700];
 static int running = 1, paused, turbo, focused = 1, mouse;
 static SDL_Gamepad *pad;
-static int ch_open, ch_sel, ch_top; static char ch_q[40]; static int ch_vis[CHEATS_MAX + 1], ch_nvis; static int ch_codes;
+static int ch_open, ch_sel, ch_top; static int ch_vis[CHEATS_MAX + 1], ch_nvis; static int ch_codes;
 static char ch_dat[800], ch_ini[800];
 static int ed_open, ed_row, ed_col, ed_wait;                 /* Controls editor: open, selected row, column (0 key / 1 pad), waiting for a press */
 static const int sizes[6] = { 1, 2, 3, 4, 6, 8 };
@@ -99,7 +99,6 @@ static void ch_refilter(void) {
     ch_nvis = 0;
     for (int i = 0; i < g_ncheats; i++) {
         Cheat *c = &g_cheats[i];
-        if (ch_q[0]) { if (!c->folder && SDL_strcasestr(c->name, ch_q)) ch_vis[ch_nvis++] = i; continue; }       /* a search shows matching codes flat */
         if (c->parent >= 0 && !g_cheats[c->parent].open) continue;
         ch_vis[ch_nvis++] = i;
     }
@@ -118,31 +117,36 @@ static void ch_key(SDL_Scancode sc) {
     case SDL_SCANCODE_DOWN: if (ch_sel + 1 < ch_nvis) ch_sel++; break;
     case SDL_SCANCODE_PAGEUP: ch_sel = ch_sel > 10 ? ch_sel - 10 : 0; break;
     case SDL_SCANCODE_PAGEDOWN: ch_sel = ch_sel + 10 < ch_nvis ? ch_sel + 10 : (ch_nvis ? ch_nvis - 1 : 0); break;
-    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_SPACE: if (sc == SDL_SCANCODE_SPACE && ch_q[0]) break; if (ch_nvis) { cheats_toggle(ch_vis[ch_sel]); ch_refilter(); } break;
-    case SDL_SCANCODE_BACKSPACE: { size_t n = strlen(ch_q); if (n) { ch_q[n - 1] = 0; ch_refilter(); } break; }
-    case SDL_SCANCODE_ESCAPE: if (ch_q[0]) { ch_q[0] = 0; ch_refilter(); } else handle(MI_CHEATS); break;
+    case SDL_SCANCODE_RETURN: case SDL_SCANCODE_SPACE: if (ch_nvis) { cheats_toggle(ch_vis[ch_sel]); ch_refilter(); } break;
+    case SDL_SCANCODE_ESCAPE: handle(MI_CHEATS); break;
     case SDL_SCANCODE_F4: handle(MI_CHEATS); break;
     default: break;
     }
 }
 static void ch_draw(void) {
-    int w, h; layout_size(&w, &h); int cols = w / 8 - 1, rows = (h - 40) / 10;
+    int w, h; layout_size(&w, &h); int cols = w / 8 - 1, rows = (h - 56) / 10;
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND); SDL_SetRenderDrawColor(ren, 14, 14, 18, 240);
     SDL_FRect all = { 0, 0, (float)w, (float)h }; SDL_RenderFillRect(ren, &all);
     char b[200]; SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
-    snprintf(b, sizeof b, "CHEATS  %d on", cheats_active()); SDL_RenderDebugText(ren, 4, 4, b);
-    SDL_SetRenderDrawColor(ren, 140, 140, 150, 255);
-    if (!ch_codes) { SDL_RenderDebugText(ren, 4, 24, "No codes for this game."); SDL_RenderDebugText(ren, 4, 36, "Drop a usrcheat.dat on the window."); SDL_RenderDebugText(ren, 4, h - 12, "F4 / Esc: close"); return; }
-    snprintf(b, sizeof b, "search: %s_", ch_q); SDL_RenderDebugText(ren, 4, 16, b);
+    snprintf(b, sizeof b, "CHEATS  (%d on)", cheats_active()); SDL_RenderDebugText(ren, 4, 4, b);
+    float fy = h - 34.0f;                                                                  /* footer: key help, always visible */
+    SDL_SetRenderDrawColor(ren, 28, 28, 36, 255); SDL_FRect bar = { 0, fy - 4, (float)w, 38 }; SDL_RenderFillRect(ren, &bar);
+    SDL_SetRenderDrawColor(ren, 230, 230, 120, 255);
+    SDL_RenderDebugText(ren, 4, fy, "Enter = toggle");
+    SDL_RenderDebugText(ren, 4, fy + 11, "F4 = open, Esc = close");
+    if (!ch_codes) { SDL_SetRenderDrawColor(ren, 160, 160, 170, 255); SDL_RenderDebugText(ren, 4, 24, "No codes for this game."); SDL_RenderDebugText(ren, 4, 36, "Drop a usrcheat.dat on the window."); return; }
     if (ch_sel < ch_top) ch_top = ch_sel; if (ch_sel >= ch_top + rows) ch_top = ch_sel - rows + 1;
     for (int r = 0; r < rows && ch_top + r < ch_nvis; r++) {
-        Cheat *c = &g_cheats[ch_vis[ch_top + r]]; float y = 30 + r * 10;
+        Cheat *c = &g_cheats[ch_vis[ch_top + r]]; float y = 18 + r * 10;
         if (ch_top + r == ch_sel) { SDL_SetRenderDrawColor(ren, 40, 60, 110, 255); SDL_FRect rc = { 2, y - 1, (float)w - 4, 10 }; SDL_RenderFillRect(ren, &rc); }
-        SDL_SetRenderDrawColor(ren, c->on ? 120 : 200, c->on ? 255 : 200, c->on ? 140 : 210, 255);
-        snprintf(b, sizeof b, "%*s%s %s", ch_q[0] ? 0 : c->depth * 2, "", c->folder ? (c->open ? "-" : "+") : c->on ? "[x]" : "[ ]", c->name);
+        if (c->unsupported) SDL_SetRenderDrawColor(ren, 110, 110, 120, 255); else SDL_SetRenderDrawColor(ren, c->on ? 120 : 200, c->on ? 255 : 200, c->on ? 140 : 210, 255);
+        snprintf(b, sizeof b, "%*s%s %s", c->depth * 2, "", c->folder ? (c->open ? "-" : "+") : c->unsupported ? "x" : c->on ? "[x]" : "[ ]", c->name);
         b[cols] = 0; SDL_RenderDebugText(ren, 4, y, b);
     }
-    SDL_SetRenderDrawColor(ren, 140, 140, 150, 255); SDL_RenderDebugText(ren, 4, h - 10.0f, "Enter toggle  type: search  F4: close");
+    if (ch_nvis) {                                                                         /* what the selected code says (e.g. "Press Select") */
+        Cheat *c = &g_cheats[ch_vis[ch_sel]]; const char *t = c->unsupported ? "Not available in this version" : c->note;
+        if (t && *t) { SDL_SetRenderDrawColor(ren, 160, 200, 255, 255); char nb[200]; snprintf(nb, sizeof nb, "%s", t); nb[cols] = 0; SDL_RenderDebugText(ren, 4, fy - 14, nb); }
+    }
 }
 static void handle(int id) {
     switch (id) {
@@ -170,7 +174,8 @@ static void handle(int id) {
     case MI_OPEN_GAME: menu_open_path(base); break;
     case MI_OPEN_SETTINGS: { char p[700]; snprintf(p, sizeof p, "%ssettings.ini", base); settings_save(); menu_open_path(p); break; }
     case MI_WEBSITE: menu_open_path(REPO_URL); break;
-    case MI_CHEATS: ch_open = !ch_open; if (ch_open) { ed_open = 0; ch_refilter(); SDL_StartTextInput(win); } else SDL_StopTextInput(win); break;
+    case MI_CHEATS: ch_open = !ch_open; if (ch_open) { ed_open = 0; ch_refilter(); } break;
+    case MI_CHEATS_OFF: for (int i = 0; i < g_ncheats; i++) g_cheats[i].on = 0; cheats_save(); break;
     case MI_CONTROLS: ed_open = !ed_open; ed_wait = 0; if (ed_open && ch_open) handle(MI_CHEATS); if (!ed_open) controls_save(); break;
     case MI_ABOUT: SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "About", APP_TITLE "\n\nA native PC version of the Nintendo DS game, recompiled from your own ROM.\nNo game files are included.\n\n" REPO_URL, win); break;
     case MI_SMOOTH: g_set.smooth = !g_set.smooth; apply_layout(0); break;
@@ -305,7 +310,6 @@ int main(int argc, char **argv) {
             case SDL_EVENT_QUIT: running = 0; break;
             case SDL_EVENT_WINDOW_FOCUS_LOST: focused = 0; break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED: focused = 1; break;
-            case SDL_EVENT_TEXT_INPUT: if (ch_open && ch_codes) { size_t n = strlen(ch_q); if (n + strlen(ev.text.text) < sizeof ch_q) { strcat(ch_q, ev.text.text); ch_sel = 0; ch_top = 0; ch_refilter(); } } break;
             case SDL_EVENT_DROP_FILE: {
                 const char *fn = ev.drop.data; size_t l = fn ? strlen(fn) : 0;
                 if (l > 4 && !SDL_strcasecmp(fn + l - 4, ".dat")) {

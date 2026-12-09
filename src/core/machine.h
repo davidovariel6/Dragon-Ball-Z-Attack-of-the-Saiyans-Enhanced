@@ -34,6 +34,7 @@ extern CpuCtx *cpu_ctx[2];               /* [0] = ARM9, [1] = ARM7 */
 extern uint8_t ram[0x400000];            /* main RAM (shared) */
 extern uint8_t swram[0x8000];            /* shared WRAM */
 extern uint8_t wram7[0x10000];           /* ARM7 WRAM */
+extern uint8_t cheat_shift[2];           /* experience / AP multiplier cheats as left shifts (0 = off), read by hooks in the lifted ARM9 code */
 extern uint8_t wramcnt;                  /* WRAMCNT (0x04000247) */
 extern uint64_t machine_clock;           /* advances one "scanline" (40) per slice */
 uint32_t rt_line(void);

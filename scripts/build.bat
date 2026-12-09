@@ -1,5 +1,5 @@
 @echo off
-rem Lifts extracted\arm9.bin and arm7.bin to C and builds build\dbz.exe (and build\boot.exe when dev\boot.c exists). Needs cargo + clang.
+rem Lifts extracted\arm9.bin and arm7.bin to C and builds build\dbz.exe (and dev\bin\boot.exe, the headless test harness, when dev\boot.c exists; build\ holds only the game: dbz.exe + SDL3.dll). Needs cargo + clang.
 cd /d "%~dp0.."
 set INC=-I src\core -I src\app
 cargo build --release -p armlift || exit /b 1
@@ -17,9 +17,11 @@ pushd build\objc && clang -O1 -w -c -I ..\..\src\core ..\..\src\core\cpu.c ..\..
 popd
 rem headless test harness (development only, not part of the repository)
 if exist dev\boot.c (
-  clang -O1 -w -c -I src\core dev\boot.c -o build\objc\boot.o || exit /b 1
-  clang build\obj9\*.o build\obj7\*.o build\objc\*.o -o build\boot.exe || exit /b 1
-  echo built build\boot.exe
+  if not exist dev\bin mkdir dev\bin
+  clang -O1 -w -c -I src\core -I src\app dev\boot.c -o dev\bin\boot.o || exit /b 1
+  clang -O1 -w -c -I src\core -I src\app src\app\cheats.c -o dev\bin\cheats.o || exit /b 1
+  clang build\obj9\*.o build\obj7\*.o build\objc\*.o dev\bin\boot.o dev\bin\cheats.o -o dev\bin\boot.exe || exit /b 1
+  echo built dev\bin\boot.exe
 )
 rem SDL3 front end; SDL3_DIR is the SDL3 VC dev package (contains include\ and lib\x64\)
 if "%SDL3_DIR%"=="" set SDL3_DIR=%CD%\deps\sdl3\SDL3-3.4.22

@@ -39,10 +39,12 @@
 - **Installer.** `Install.bat` opens a dark wizard (ROM, folder, shortcuts), installs the build tools if missing, builds the game from your ROM, makes shortcuts and an uninstaller. Verified with the mouse-free wizard test: a full install runs through all pages and no console window shows up at any time (`installer/launch-hidden.vbs`); `dbz.exe` is a GUI program (it used to open a console).
 - **Save file.** The game's 64 KiB EEPROM is saved every 2 seconds and on exit. *Game > Export save file...* / *Import save file...* (accepts `.sav` and DeSmuME `.dsv`; the old save is kept as `.bak`). Verified: a save point writes the EEPROM, and an imported save makes *Continue* available on the title screen.
 - **Icon.** The game's own DS title icon (read from the ROM banner by ndsx) is embedded in `dbz.exe` and used for the window and the shortcuts.
+- **Audio.** Music and sound effects play in the window; confirmed by ear (the volume menu, mute and fast forward drop / scale it).
 - **2D effects.** Master brightness (fades) and alpha / brighten / darken blending.
 
 - **Gamepad and controls editor.** Any SDL3 gamepad works (hot-plug), the left stick acts as the D-pad, defaults follow the DS layout (east = A, south = B). *Game > Controls...* (F1) opens an in-window editor: pick a button, press a key or gamepad button; saved to `controls.ini` (`pad_<button>` lines, older files are upgraded).
-- **Cheats.** `usrcheat.dat` (next to the game or in the project folder; drop a newer file on the window to update) is read for this game's code; *Game > Cheats...* (F4) lists folders and codes with search, Enter toggles, the enabled set is kept in `cheats.ini`. Action Replay data codes (write, conditions, loops, offsets, copy) run on main RAM after every frame. Verified: the parser finds the 52 codes for this game and a money code writes the right bytes (`dev/cheat_test.c`).
+- **Cheats.** Own menu *Cheats* after *View* (*Cheat list...* F4, *Turn all cheats off*). `usrcheat.dat` (next to the game or in the project folder; drop a newer file on the window to update) is read for this game's code; the list shows folders and codes, Enter toggles, the note of the selected code ("Press Select" ...) is shown, the enabled set is kept in `cheats.ini`. Action Replay codes run on main RAM after every frame: writes, conditions (they guard everything up to `D0` / `D2`, including the Select / R+Up key conditions), loops (Y+1 passes), offsets and the `D6..DB` load / store codes. The experience and AP multipliers (x2..x128) patch an instruction, which cannot work in recompiled code, so `armlift` emits a shiftable add at those two places (`cheat_shift[]`) and the cheats set the shift. Codes that rewrite program code or hardware (the two backlight codes) are greyed out as not available.
+  Verified: 52 codes found; every code was run against a RAM snapshot taken at the first save point and changes exactly its own fields (all 8 party slots, none beyond; items; money); a headless run to the save point with money / item / rage cheats on writes a save that differs from the plain one only in the cheated fields and the checksum (`dev/cheat_save_test.py`, `dev/cheat_dump.c`).
 - **Frame rate** is shown in the window title by default again (*View > Show the frame rate*).
 
 ## In progress
@@ -52,7 +54,6 @@
 - ⬜ Reach and verify the **first battle**.
 - ⬜ 3D look: translucent white blocks over the sea on the island, no toon / specular / fog / edge marking / anti-aliasing yet, `BOX_TEST` / `POS_TEST` unused so far.
 - ⬜ Window and mosaic 2D effects.
-- ⬜ Listen to the audio (levels were checked headless only): interpolation, capture units, latency, BIOS volume table.
 
 *Lesson:* the "island ignores input" bug was the test harness silently dropping scripted inputs beyond 512 entries, not the game.
 
@@ -62,7 +63,8 @@
 A USA ROM is present locally. Make `ndsx`, `armlift` and `installer/prepare.ps1` handle both regions: detect by game code, per-region addresses for the few hard-coded quirks (IPC, file system, save), separate `data` folders, a ROM picker in the wizard and settings. One shared runtime.
 
 ### 10. Enhanced mode
-Render the 3D at 2x to 8x on the GPU (OpenGL / SDL GPU), smooth textures, HD text.
+Render the 3D at 2x to 8x on the GPU (OpenGL / SDL GPU), smooth textures.
+**HD text** like in sackchief's DQIX Enhanced (`docs/HD-TEXT.md` there): the game's letters are drawn again at full resolution with TrueType fonts. It needs the GPU compositor first: glyph routines are wrapped so every set pixel carries a tag (glyph, pixel, what was behind), the 2D line renderer reads the tags, and a compositor draws the letters from a font atlas over the picture; 16-colour textures with tagged texels are rebuilt larger for 3D text; labels that are pictures come from a hash table. So this item starts with the hi-res renderer, then the glyph routines of this game are found for the tags.
 
 ### 11. Widescreen
 Basic and dynamic widescreen layouts, small-screen corner and opacity.
@@ -75,10 +77,9 @@ Version stamp, ROM hash check, rebuild / update flow, Linux and Steam Deck.
 
 ## Not verified yet
 - Export / Import save dialogs (the code behind them is tested; the native dialogs were not opened).
-- Cheats window drawing and a code taking effect in the running game, codes that patch ARM code or non-main-RAM areas (ignored).
+- Cheats in a real fight: that the experience / AP multipliers (shift hook) really multiply, and that the save before the Radditz fight stays healthy with cheats on (the old report of a corrupted save: the first version ran codes wrongly: after a failed key condition it ran the rest of the code unconditionally, and the per-character load / store codes used wrong addresses; this could not be reproduced headless because the first fight cannot be reached automatically). The Cheats window and the new menu by eye.
 - Controls editor drawing and rebinding by eye, and a real gamepad (code builds, `controls.ini` round trip checked), folder picker in the wizard, *Reset* menu item.
 - The wizard on a PC without the build tools (winget installs).
-- Audio by ear.
 
 ## Repository layout
 | Path | What |
