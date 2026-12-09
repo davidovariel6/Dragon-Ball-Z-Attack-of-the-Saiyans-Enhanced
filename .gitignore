@@ -14,7 +14,7 @@ out/
 *.obj
 target/
 
-# Claude Code files: local only, never on GitHub
+# local tool notes: never on GitHub
 CLAUDE.md
 CLAUDE.local.md
 AGENTS.md
@@ -35,3 +35,4 @@ screenshots/
 settings.ini
 controls.ini
 usrcheat.dat
+dist/
