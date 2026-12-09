@@ -57,6 +57,8 @@ fn main() {
                 let (ends, nl, tg) = (l.ends, l.next_is_leader, l.targets.clone());
                 // switch tables: add<cc> pc, pc, rX, lsl #2 followed by a run of branches
                 if (w & 0x0FFF_F000) == 0x008F_F000 || (w & 0x0FFF_F000) == 0x028F_F000 {
+                    // the code after a computed jump (jump tables, unrolled loops such as libgcc division) is only reachable through it
+                    if in_code(ad + 4) { leaders.insert(ad + 4); work.push(ad + 4); }
                     let mut t = ad + 8;
                     while in_code(t) && (word(&d, t) & 0x0F00_0000) == 0x0A00_0000 && t < ad + 8 + 4 * 512 {
                         leaders.insert(t); work.push(t); t += 4;

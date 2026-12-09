@@ -82,3 +82,15 @@ Note for the project: because the recomp lifts the game's own ARM9 code, the ori
 - `tools/armlift` (Rust) discovers code (entry, push-lr starts, branch targets, switch-table branch runs, data pointers) and emits one C function per basic block: 139,716 instructions, 21,383 blocks, 0 undecodable words, ~18 MB of C in `build/gen` (git-ignored). Runtime ABI in `runtime/arm_rt.h`.
 - `tests/difftest.py` compares lifted code against Unicorn (ARM926) on random words/states: ~19k instructions across seeds, no real mismatch. Deliberately excluded: coprocessor/SWI/MRS/MSR, S-bit exception returns, pc used as operand with register shifts or as multiply operand, unaligned accesses (Unicorn behaves like ARMv6; the ARM9 rotates loads / aligns stores, which is what the lifter does), LDM/STM user-bank forms. `str pc` stores address+8 (ARMv5).
 - Next: runtime (bus/memory map, CP15/IRQ/SWI stubs, dispatcher, Thumb entries), then boot the entry point under a host harness and check progress headless.
+
+## Boot status (runtime/, `build_runtime.bat`, run `build\boot.exe extracted\arm9.bin <max_blocks>` with `DBZ_ROM=rom\<file>.nds`)
+The lifted ARM9 boots through crt0, SDK OS/PXI init, FS init (reads FNT/FAT from the cartridge through an emulated game-card interface), sound init and into the game's main loop (VBlank IRQs delivered, VRAM/palette/OAM get written, DISPCNT enables BG0-3+OBJ on both screens). What was needed on the host side:
+- memory map (ITCM/DTCM/main RAM/shared WRAM/IO/palette/VRAM/OAM), CP15 (DTCM base), banked registers + user-bank LDM/STM, BIOS SWI subset (WaitByLoop, Halt, IntrWait, Div, CpuSet/FastSet), IRQ entry/return like the BIOS stub (handler pointer at DTCM+0x3FFC), immediate DMA and card DMA.
+- cartridge header copy at 0x027FFE00 (the SDK's FS reads FNT/FAT offsets there), game-card command interface (0xB7 reads, chip id) backed by the ROM file.
+- 6 tiny Thumb functions are run by a minimal Thumb interpreter instead of being lifted.
+- jumps into the middle of lifted blocks (computed gotos, unrolled libgcc division, function pointers) work through per-block entry labels (`Cpu.pc_in`).
+- ARM7 services are faked on the host for now: PXI "ready" bitmaps in shared RAM, IPCSYNC counter, touch panel replies (tag 6: data bit24 = reply, bits 8-14 = command), sound command counter (tag 7), echo for everything else. FS (tag 11) still loops: the ARM7 side is needed.
+- PXI tags seen: 5 RTC?, 6 touch, 7 sound, 8 ?, 11 FS, 12 OS, 13/14 card/ctrdg. The ARM9 callbacks are registered via 0x020854C0 (`PXI_SetFifoRecvCallback`).
+
+## Decision: lift the ARM7 binary too
+`arm7.bin` (0x27124 bytes, entry/load 0x02380000) is **pure ARM: 32,678 reachable ARM instructions, no Thumb, no SWI, 113 indirect jumps**. Running the game's own ARM7 code gives the real PXI protocols (touch, sound command queue + SDAT sequencer, RTC, FS, power) for free; we then only emulate ARM7 hardware (SPI touch/firmware/power chip, RTC, 16 sound channels + mixer, timers, IPC FIFO between both CPUs). Plan: generalize armlift (input, base, size, entry, function-name prefix), second Cpu instance + bus, interleave time slices.
