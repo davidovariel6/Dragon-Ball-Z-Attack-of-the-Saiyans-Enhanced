@@ -66,3 +66,14 @@ Header `dIMG`, byte5 = mode, byte6/7 = w/h units. Mode 0 (118 files): RGB555 pal
 After the image there are trailing bytes (384 for 197 files, 1528 for 49, ...), probably collision/walk-mask/trigger data: not decoded yet, together with the extra header.
 
 `python -I tools/analysis/assets.py extracted/arm9.bin extracted/data extracted/png` converts all 655 dIMG/dIMP/dMAP files to PNG (local only, `extracted/` is git-ignored).
+
+## dCHR format (partially decoded)
+`dCHR`, +4 = version (2), +5 = palette count n, +6 u16 = tile count t. Then n x 16-colour RGB555 palettes (32 B each) at +8, then t 8x8 4bpp tiles (32 B each, low nibble = left pixel), then an animation tail: `u32 count`, `u16 offsets[count]`, then per-animation byte streams (frame/part lists with small signed x/y offsets, tile index, attribute flags – exact layout not decoded; needs the sprite renderer code). Verified: all 470 files satisfy 8 + 32n + 32t <= size; a tile sheet of an enemy rendered correctly.
+Note for the project: because the recomp lifts the game's own ARM9 code, the original parsers keep working; asset-format work is only needed for enhancements (HD backgrounds, replacing sprites), not for basic function.
+
+## Code discovery results (`tools/analysis/cfg.py`, recursive descent from entry + 1528 push-lr starts)
+- Reachable: **113,187 ARM instructions vs only 57 Thumb** (6 Thumb entry points: 0x0200054A, 0x020006E6, 0x0207EBEC, 0x0207EFA8, 0x0207EFC8, 0x0207EFE4 = startup/SDK glue). Covers ~0x6E8FE of the 0x9F7A0 static image; the rest is data/literal pools. **The lifter can be ARM-first; Thumb is a small side job.**
+- Indirect transfers: 95 `blx reg` (function pointers/vtables), 108 `bx reg`, ~131 `add<cc> pc,pc,..` (switch tables), a handful of `pop {..pc}`/`add pc`. These need a runtime dispatch (`call_indirect(addr)` -> generated function table) plus switch-table recovery.
+- SWI use is negligible (numbers 3, 11 and one 0x123456 semihost-style): BIOS calls are few (Div, CpuSet-like); implement as host helpers.
+- CP15/MCR/MRC and MSR/MRS appear ~100 times (cache/TCM/mode setup): treat as no-ops/emulated registers in the runtime.
+- Heavy use of `smull` (528, fixed-point math), `clz`, `smulbb`: ARMv5TE DSP multiplies must be lifted exactly.
