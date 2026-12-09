@@ -66,6 +66,7 @@ static void draw_text_bg(Px *line, int y, int eng, int n, uint16_t cnt, uint32_t
         uint32_t ta = (vbase - 0x06000000u) + cbase + tile * (bpp8 ? 64 : 32);
         int idx, palnum = e >> 12;
         if (bpp8) idx = g_vram[ta + fy * 8 + fx]; else { uint8_t b = g_vram[ta + fy * 4 + fx / 2]; idx = (fx & 1) ? b >> 4 : b & 15; if (idx) idx += palnum * 16; }
+        { static int dn = -2, dy = -1; if (dn == -2) { const char *e = getenv("DBZ_TILEDBG"); if (e) sscanf(e, "%d,%d", &dn, &dy); else dn = -1; } if (dn == n && !eng && y == dy && (x & 7) == 0) fprintf(stderr, "[tile] bg%d x%d y%d entry %04X tile %d data @%05X map @%05X\n", n, x, y, e, tile, (unsigned)(ta - (vbase - 0x06000000u)), (unsigned)(sbase + 2 * (ty * 32 + tx))); }
         if (!idx) continue;
         if (!line[x].set || prio <= line[x].prio) put(&line[x], rgb(bg_color(eng, dispcnt, n, cnt, palnum, idx, bpp8)), prio, n);
     }

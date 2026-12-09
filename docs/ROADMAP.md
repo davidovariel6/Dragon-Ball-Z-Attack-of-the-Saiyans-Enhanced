@@ -5,8 +5,8 @@
 **Where DBZ Attack of the Saiyans Enhanced stands and what comes next.**
 
 ![Done](https://img.shields.io/badge/done-12-2f855a?style=flat-square)
-![In progress](https://img.shields.io/badge/in%20progress-1-b7791f?style=flat-square)
-![Planned](https://img.shields.io/badge/planned-1-4a5568?style=flat-square)
+![In progress](https://img.shields.io/badge/in%20progress-2-b7791f?style=flat-square)
+![Planned](https://img.shields.io/badge/planned-0-4a5568?style=flat-square)
 
 *Last updated: 2026-12-09*
 
@@ -28,7 +28,7 @@
 | 8 | Cheats from `usrcheat.dat` | ✅ Done |
 | 9 | Gamepad + controls editor | ✅ Done |
 | 10 | Enhanced mode: hi-res 3D, smooth textures | ✅ Done |
-| 10b | HD text (sackchief-style) | ⬜ Planned |
+| 10b | HD text (sackchief-style) | 🔶 Started (findings + plan) |
 | 11 | Widescreen | ✅ Done (layout) |
 | 12 | Save slots, bug report, update check | ✅ Done |
 | 13 | Installer polish, Linux / Steam Deck | ✅ Done |
@@ -68,6 +68,8 @@
 ## Planned
 
 ### 10b. HD text
+Started: how the game draws its text is known (a tile canvas on BG1 in RAM, one glyph routine, 2 bit anti-aliased glyphs); the findings, debug aids and the plan are in [HD-TEXT.md](HD-TEXT.md). Next step: the entry hook in `armlift` that records every glyph the routine draws.
+
 **HD text** like in sackchief's DQIX Enhanced (`docs/HD-TEXT.md` there): the game's letters are drawn again at full resolution with TrueType fonts. It needs the GPU compositor first: glyph routines are wrapped so every set pixel carries a tag (glyph, pixel, what was behind), the 2D line renderer reads the tags, and a compositor draws the letters from a font atlas over the picture; 16-colour textures with tagged texels are rebuilt larger for 3D text; labels that are pictures come from a hash table. So this item starts with the hi-res renderer, then the glyph routines of this game are found for the tags.
 
 

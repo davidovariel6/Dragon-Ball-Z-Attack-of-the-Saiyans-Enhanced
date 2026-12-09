@@ -12,6 +12,12 @@ static uint32_t dtcm_base = 0x027C0000, dtcm_size = 0x4000;
 static uint32_t cp15_ctrl, cp15_dtcm_reg, cp15_itcm_reg;
 static int log_budget = 40;
 uint32_t watch_lo, watch_hi;
+uint32_t vw_lo, vw_hi; int vw_n = 1000;                      /* DBZ_VW=lo,hi (hex bus addresses): print who writes there (debug aid for the HD text work) */
+static void vw_hit(uint32_t a, uint32_t v, int sz) {
+    if (v == 0 || vw_n++ > 60) return; CpuCtx *c = &arm9_ctx; fprintf(stderr, "[vw] wr%d %08X <= %X  r0-3 %08X %08X %08X %08X blocks:", sz * 8, a, v, c->cpu.r[0], c->cpu.r[1], c->cpu.r[2], c->cpu.r[3]);
+    for (int i = 1; i <= 6; i++) fprintf(stderr, " %08X", c->trace[(c->trace_i - i) & 1023]); { uint32_t d[12]; memcpy(d, io9 + 0xB0, 48); fprintf(stderr, " | dma0-3 sad/dad/cnt %08X %08X %08X, %08X %08X %08X", d[0], d[1], d[2], d[3], d[4], d[5]); }
+    fprintf(stderr, "\n");
+}
 static void watch_hit(uint32_t a) { fprintf(stderr, "[watch] read of %08X\n", a); cpu_fatal(&arm9_ctx, arm9_ctx.pc, "watchpoint"); }
 uint8_t *rt_ram(void) { return ram; }
 
@@ -143,18 +149,21 @@ uint32_t a9_rd8(uint32_t a) {
     unmapped("rd8", a, 0); return 0;
 }
 void a9_wr32(uint32_t a, uint32_t v) {
+    if (vw_hi && a >= vw_lo && a < vw_hi) vw_hit(a, v, 4);
     uint8_t *p = mem_ptr(a);
     if (p) { memcpy(p, &v, 4); return; }
     if ((a >> 24) == 4) { io_write(a, v, 4); return; }
     unmapped("wr32", a, v);
 }
 void a9_wr16(uint32_t a, uint32_t v) {
+    if (vw_hi && a >= vw_lo && a < vw_hi) vw_hit(a, v, 2);
     uint8_t *p = mem_ptr(a);
     if (p) { uint16_t h = (uint16_t)v; memcpy(p, &h, 2); return; }
     if ((a >> 24) == 4) { io_write(a, v & 0xFFFF, 2); return; }
     unmapped("wr16", a, v);
 }
 void a9_wr8(uint32_t a, uint32_t v) {
+    if (vw_hi && a >= vw_lo && a < vw_hi) vw_hit(a, v, 1);
     uint8_t *p = mem_ptr(a);
     if (p) { *p = (uint8_t)v; return; }
     if ((a >> 24) == 4) { io_write(a, v & 0xFF, 1); return; }
