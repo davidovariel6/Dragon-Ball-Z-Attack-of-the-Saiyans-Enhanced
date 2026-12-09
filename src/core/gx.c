@@ -1,5 +1,5 @@
 /* Nintendo DS 3D engine: GXFIFO command processor (matrix stacks, vertex transform, lighting), polygon clipper and a perspective-correct
-   software rasterizer with textures. Commands run immediately (the FIFO is always "empty"); the frame is rendered on SWAP_BUFFERS. MIT licensed. */
+   software rasterizer with textures. Commands run immediately (the FIFO is always "empty"); the frame is rendered on SWAP_BUFFERS. GPL-3.0-or-later. */
 #include "machine.h"
 #include <math.h>
 #include <stdlib.h>

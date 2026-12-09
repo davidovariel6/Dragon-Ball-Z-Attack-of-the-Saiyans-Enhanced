@@ -1,4 +1,4 @@
-/* settings.ini / controls.ini: plain text files next to the game, written whenever something changes. MIT licensed. */
+/* settings.ini / controls.ini: plain text files next to the game, written whenever something changes. GPL-3.0-or-later. */
 #pragma once
 #include <stdint.h>
 

@@ -1,4 +1,4 @@
-/* Runtime support for lifted ARM9 code. Hand-written, MIT licensed. */
+/* Runtime support for lifted ARM9 code. Hand-written, GPL-3.0-or-later. */
 #pragma once
 #include <stdint.h>
 #include <stddef.h>

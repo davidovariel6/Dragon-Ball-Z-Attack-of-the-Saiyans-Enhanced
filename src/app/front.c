@@ -1,4 +1,4 @@
-/* SDL3 front end: window with a dark menu bar, layouts, settings, input, frame pacing around the dual-CPU machine. MIT licensed.
+/* SDL3 front end: window with a dark menu bar, layouts, settings, input, frame pacing around the dual-CPU machine. GPL-3.0-or-later.
    usage: dbz [<extracted-dir> <rom.nds> [save-file]]     without arguments it uses the installed layout:
    <game>/data (extracted files), the ROM from settings.ini or the first .nds in <game>/../rom, <game>/dbz.sav. */
 #include "machine.h"

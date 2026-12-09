@@ -1,4 +1,4 @@
-/* settings.ini / controls.ini reader and writer. MIT licensed. */
+/* settings.ini / controls.ini reader and writer. GPL-3.0-or-later. */
 #include "settings.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>

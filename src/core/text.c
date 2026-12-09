@@ -1,6 +1,6 @@
 /* HD text (Enhanced mode, see docs/HD-TEXT.md): follows the glyphs the game draws into its tile canvases and draws them again at hi-res from a TrueType font.
    The game has one routine that plots a letter into a 4 bit canvas in RAM (hooked at its entry by armlift: rt_glyph_hook); every pixel that routine changes is tagged with the
-   glyph instance; the 2D renderer leaves tagged pixels out of the hi-res picture and rt_text_draw puts the letters back at S times the size. MIT licensed. */
+   glyph instance; the 2D renderer leaves tagged pixels out of the hi-res picture and rt_text_draw puts the letters back at S times the size. GPL-3.0-or-later. */
 #include "machine.h"
 #include <stdio.h>
 #include <stdlib.h>

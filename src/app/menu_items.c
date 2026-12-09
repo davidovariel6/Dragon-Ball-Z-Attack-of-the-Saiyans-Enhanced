@@ -1,4 +1,4 @@
-/* Every option of the menu bar, once. A new option only needs a line here and a case in front.c. MIT licensed. */
+/* Every option of the menu bar, once. A new option only needs a line here and a case in front.c. GPL-3.0-or-later. */
 #include "menu.h"
 
 #define SUB(t)       { MK_SUB, 0, t, NULL, 0 }

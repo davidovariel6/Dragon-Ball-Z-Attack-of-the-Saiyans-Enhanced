@@ -1,0 +1,17 @@
+Dragon Ball Z - Attack of the Saiyans Enhanced
+Copyright (C) 2026 mogelpeter
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later version. It is distributed WITHOUT ANY WARRANTY; see the file LICENSE.
+
+What this license covers: only the original code and documentation in this repository. It does NOT cover, and this repository does not contain, any game ROM,
+binary, asset or other material of "Dragon Ball Z: Attack of the Saiyans" (Bandai Namco, Toei Animation, Shueisha, Bird Studio, Akira Toriyama). Those remain
+the property of their rights holders; you must supply your own legally obtained copy. The recompiled game program contains the game's own code: it is built on
+your PC from your ROM and must not be distributed. This is an unofficial fan project, not affiliated with or endorsed by any of them. "Nintendo DS" is a
+trademark of Nintendo.
+
+Included third-party code:
+- src/third_party/stb_truetype.h: public domain / MIT (Sean Barrett and contributors), https://github.com/nothings/stb. Both of its alternatives are compatible
+  with the GPL.
+
+Downloaded by the installer, not part of this repository: SDL3 (zlib license), the Visual Studio C++ build tools, Rust and LLVM.

@@ -1,5 +1,5 @@
 /* Native Windows menu bar in dark mode. Popups use Windows' own dark menu theme (uxtheme ordinals, Windows 10 1903+), the bar itself is
-   painted through the undocumented WM_UAHDRAWMENU / WM_UAHDRAWMENUITEM messages of a subclassed window procedure. MIT licensed. */
+   painted through the undocumented WM_UAHDRAWMENU / WM_UAHDRAWMENUITEM messages of a subclassed window procedure. GPL-3.0-or-later. */
 #include "menu.h"
 #include <windows.h>
 #include <dwmapi.h>

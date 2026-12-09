@@ -36,7 +36,7 @@ REPO = "mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced"
 TITLE = "Dragon Ball Z - Attack of the Saiyans Enhanced"
 
 # (path in the repo; a folder takes every tracked file in it) -> the same path in the zip
-INCLUDE = ["Install.bat", "Install.sh", "Update.bat", "LICENSE", "VERSION", "README.md", "Cargo.toml", "Cargo.lock", ".gitattributes",
+INCLUDE = ["Install.bat", "Install.sh", "Update.bat", "LICENSE", "NOTICE", "VERSION", "README.md", "Cargo.toml", "Cargo.lock", ".gitattributes",
            "installer", "scripts", "src", "tools", "docs", "release"]
 
 CRLF_EXT = (".bat", ".ps1", ".vbs")
@@ -154,12 +154,13 @@ def lint(contents):
                     if r.returncode != 0:
                         problems.append("%s: %s" % (name, (r.stdout + r.stderr).strip()))
         for need in ("Install.bat", "Install.sh", "Update.bat", "installer/prepare.ps1", "installer/setup-wizard.ps1", "scripts/build.bat", "scripts/build.sh",
-                     "tools/ndsx/src/main.rs", "tools/armlift/src/main.rs", "src/core/gx.c", "src/app/front.c", "Cargo.toml", "LICENSE", "VERSION"):
+                     "tools/ndsx/src/main.rs", "tools/armlift/src/main.rs", "src/core/gx.c", "src/app/front.c", "Cargo.toml", "LICENSE", "NOTICE", "VERSION"):
             if need not in contents:
                 problems.append("missing in the zip: " + need)
-        lic = contents.get("LICENSE", b"").decode("utf-8", "replace")
-        if "does NOT cover" not in lic:
-            problems.append("LICENSE lost its game / trademark disclaimer")
+        if b"GNU GENERAL PUBLIC LICENSE" not in contents.get("LICENSE", b""):
+            problems.append("LICENSE is not the GPL text")
+        if b"does NOT cover" not in contents.get("NOTICE", b""):
+            problems.append("NOTICE lost its game / trademark disclaimer")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return problems

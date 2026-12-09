@@ -1,4 +1,4 @@
-/* Dual-CPU machine model: shared state, scheduler, per-CPU dispatcher. MIT licensed. */
+/* Dual-CPU machine model: shared state, scheduler, per-CPU dispatcher. GPL-3.0-or-later. */
 #pragma once
 #include "arm_rt.h"
 #include <stdio.h>

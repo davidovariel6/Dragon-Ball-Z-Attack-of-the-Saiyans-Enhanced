@@ -6,7 +6,7 @@
 
 [![Release](https://img.shields.io/github/v/release/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced?style=flat-square&color=2b6cb0&include_prereleases)](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/total?style=flat-square&color=2f855a)](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/releases)
-[![License: MIT](https://img.shields.io/badge/license-MIT-718096?style=flat-square)](LICENSE)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-718096?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-4a5568?style=flat-square)](#install)
 [![Status](https://img.shields.io/badge/status-work%20in%20progress-b7791f?style=flat-square)](docs/ROADMAP.md)
 [![Written in](https://img.shields.io/badge/written%20in-C%20%2B%20Rust-b7791f?style=flat-square)](#how-it-works)
@@ -125,7 +125,7 @@ Needs Rust (MSVC), the Visual Studio C++ build tools, LLVM (clang) and the SDL3 
 
 ## Legal
 
-- **Code and documentation** are [MIT licensed](LICENSE).
+- **Code and documentation** are licensed under the [GNU GPL v3 or later](LICENSE) (copyleft: forks and redistributions stay open source). What the license does and does not cover, and the third-party code, are in [NOTICE](NOTICE).
 - **No game material is distributed.** The repository and every release contain only source code and documentation: no ROM, no game asset, no extracted file, no icon or picture of the game, no compiled game program. The recompiled game (`dbz.exe`) contains the game's own code, so it is built on *your* PC from *your* cartridge dump by the installer and stays there. Please do not upload a built game or a ROM anywhere.
 - *Dragon Ball Z: Attack of the Saiyans* and its characters belong to their owners (Bandai Namco, Toei Animation, Shueisha, Bird Studio, Akira Toriyama); Nintendo DS is a trademark of Nintendo. This is an unofficial fan project, not affiliated with or endorsed by any of them, and it needs a copy of the game that you own.
 - **Included third-party code:** [`stb_truetype.h`](https://github.com/nothings/stb) (public domain / MIT) in `src/third_party`. HD text uses a TrueType font that is already on your PC; no font is shipped.

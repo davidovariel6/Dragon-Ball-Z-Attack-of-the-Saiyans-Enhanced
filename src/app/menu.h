@@ -1,5 +1,5 @@
 /* The window's menu bar (Windows, dark): every setting in one place. The frontend owns the settings; this file only builds the menu,
-   reports which item was chosen and shows check marks. Elsewhere the functions do nothing. MIT licensed. */
+   reports which item was chosen and shows check marks. Elsewhere the functions do nothing. GPL-3.0-or-later. */
 #pragma once
 #include <SDL3/SDL.h>
 #include <stddef.h>

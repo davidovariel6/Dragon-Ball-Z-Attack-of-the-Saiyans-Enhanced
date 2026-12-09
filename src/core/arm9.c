@@ -1,4 +1,4 @@
-/* ARM9 side of the machine: memory map, IO registers, CP15, BIOS SWIs, game card, Thumb stub. MIT licensed. */
+/* ARM9 side of the machine: memory map, IO registers, CP15, BIOS SWIs, game card, Thumb stub. GPL-3.0-or-later. */
 #include "machine.h"
 #include "blocks.h"
 #include <stdlib.h>

@@ -3,6 +3,6 @@ name = "armlift"
 version = "0.1.0"
 edition = "2021"
 description = "Static ARMv5TE (ARM mode) to C lifter for the NDS ARM9 image"
-license = "MIT"
+license = "GPL-3.0-or-later"
 
 [dependencies]

@@ -1,4 +1,4 @@
-/* ARM7 side of the machine (built with -DCPU7): memory map, IO, SPI (firmware/touch/power), RTC, sound registers. MIT licensed. */
+/* ARM7 side of the machine (built with -DCPU7): memory map, IO, SPI (firmware/touch/power), RTC, sound registers. GPL-3.0-or-later. */
 #include "machine.h"
 #include "blocks.h"
 #include <stdlib.h>

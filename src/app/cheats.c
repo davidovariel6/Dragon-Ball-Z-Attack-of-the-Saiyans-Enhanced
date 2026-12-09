@@ -1,4 +1,4 @@
-/* usrcheat.dat reader (same format as DeSmuME / R4 / DeadSkullzJr databases) and an Action Replay code executor for main RAM. MIT licensed. */
+/* usrcheat.dat reader (same format as DeSmuME / R4 / DeadSkullzJr databases) and an Action Replay code executor for main RAM. GPL-3.0-or-later. */
 #include "cheats.h"
 #include "machine.h"
 #include <stdio.h>

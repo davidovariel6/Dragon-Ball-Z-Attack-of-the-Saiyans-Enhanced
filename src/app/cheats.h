@@ -1,4 +1,4 @@
-/* Cheats from an R4 / Action Replay database (usrcheat.dat): parser, per-frame executor, enabled set in cheats.ini. MIT licensed. */
+/* Cheats from an R4 / Action Replay database (usrcheat.dat): parser, per-frame executor, enabled set in cheats.ini. GPL-3.0-or-later. */
 #pragma once
 #include <stdint.h>
 

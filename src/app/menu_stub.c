@@ -1,5 +1,5 @@
 /* Menu functions for platforms without the native Windows menu bar (Linux, Steam Deck): no menu bar, everything is on keys (F1 controls, F2 layout, F4 cheats, F10 bug report ...)
-   and the dialogs are SDL message boxes. Export / import of the save use fixed file names in the game folder. MIT licensed. */
+   and the dialogs are SDL message boxes. Export / import of the save use fixed file names in the game folder. GPL-3.0-or-later. */
 #include "menu.h"
 #include <stdio.h>
 #include <stdlib.h>

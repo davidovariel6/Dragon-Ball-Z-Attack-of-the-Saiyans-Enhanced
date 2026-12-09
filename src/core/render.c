@@ -1,4 +1,4 @@
-/* Debug software renderer for the two 2D engines (no 3D layer yet). Writes PPM files. MIT licensed. */
+/* Debug software renderer for the two 2D engines (no 3D layer yet). Writes PPM files. GPL-3.0-or-later. */
 #include "machine.h"
 #include <stdlib.h>
 #include <string.h>

@@ -1,5 +1,5 @@
 /* ARM7 sound hardware: 16 channels (PCM8, PCM16, IMA-ADPCM, PSG square, noise) mixed to 32768 Hz stereo. The game's own ARM7 sound engine
-   programs the registers (0x04000400..0x0400050F); we read them once per scanline. MIT licensed. */
+   programs the registers (0x04000400..0x0400050F); we read them once per scanline. GPL-3.0-or-later. */
 #include "machine.h"
 #include <string.h>
 #include <stdio.h>
