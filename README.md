@@ -4,14 +4,14 @@
 
 **The Nintendo DS game as a native Windows program, built on your PC from your own cartridge dump.**
 
-[![Release](https://img.shields.io/github/v/release/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced?style=flat-square&color=2b6cb0&include_prereleases)](https://github.com/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced/total?style=flat-square&color=2f855a)](https://github.com/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced/releases)
+[![Release](https://img.shields.io/github/v/release/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced?style=flat-square&color=2b6cb0&include_prereleases)](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/total?style=flat-square&color=2f855a)](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-718096?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-4a5568?style=flat-square)](#install)
 [![Status](https://img.shields.io/badge/status-work%20in%20progress-b7791f?style=flat-square)](docs/ROADMAP.md)
 [![Written in](https://img.shields.io/badge/written%20in-C%20%2B%20Rust-b7791f?style=flat-square)](#how-it-works)
 
-[Download](https://github.com/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced/archive/refs/heads/main.zip) &nbsp;|&nbsp; [Install](#install) &nbsp;|&nbsp; [Playing](#playing) &nbsp;|&nbsp; [Status](#status) &nbsp;|&nbsp; [How it works](#how-it-works) &nbsp;|&nbsp; [Roadmap](docs/ROADMAP.md)
+[Download](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/archive/refs/heads/main.zip) &nbsp;|&nbsp; [Install](#install) &nbsp;|&nbsp; [Playing](#playing) &nbsp;|&nbsp; [Status](#status) &nbsp;|&nbsp; [How it works](#how-it-works) &nbsp;|&nbsp; [Roadmap](docs/ROADMAP.md)
 
 </div>
 
@@ -33,7 +33,7 @@ The ROM and everything extracted from it are never part of this repository.
 
 You need a Windows 10 or 11 PC (64-bit), about 6 GB free, an internet connection, and a `.nds` file made from **your own** *Dragon Ball Z: Attack of the Saiyans* (Europe or USA) cartridge. The game is not included and this project cannot give it to you.
 
-1. Download the project: **[main.zip](https://github.com/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced/archive/refs/heads/main.zip)** (or a release zip once there is one) and extract it.
+1. Download the project: **[main.zip](https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced/archive/refs/heads/main.zip)** (or a release zip once there is one) and extract it.
 2. Double-click **`Install.bat`**.
 3. Pick your ROM, the folder to install into and the shortcuts. The first install takes **10 to 20 minutes** (the build tools are installed once); Windows may ask for permission, choose **Yes**.
 4. Press **Play now**.

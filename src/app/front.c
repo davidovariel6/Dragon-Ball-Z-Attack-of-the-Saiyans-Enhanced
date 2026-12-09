@@ -13,8 +13,8 @@
 
 #define APP_TITLE "Dragon Ball Z - Attack of the Saiyans Enhanced"
 #define APP_VERSION "0.2.0"
-#define REPO_SLUG "mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced"
-#define REPO_URL "https://github.com/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced"
+#define REPO_SLUG "mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced"
+#define REPO_URL "https://github.com/mogelpeter/Dragon-Ball-Z-Attack-of-the-Saiyans-Enhanced"
 
 static SDL_AudioStream *astream;
 static SDL_Window *win; static SDL_Renderer *ren; static SDL_Texture *tex[2];
