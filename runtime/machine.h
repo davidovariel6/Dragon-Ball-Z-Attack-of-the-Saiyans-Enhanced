@@ -61,6 +61,17 @@ void timers_tick(int cpu, uint32_t cycles);
 void timers_write(int cpu, uint32_t off, uint32_t v, int size);
 uint32_t timers_read(int cpu, uint32_t off);
 
+/* ---- gx.c (3D engine) ---- */
+void gx_reset(void);
+void gx_write_fifo(uint32_t v);
+void gx_write_port(uint32_t off, uint32_t v);
+void gx_write_stat(uint32_t v);
+uint32_t gx_read(uint32_t off);
+void gx_vblank(void);
+int gx_irq_mode(void);
+extern uint32_t gx_frame[256 * 192];       /* last rendered 3D frame, 0xAARRGGBB (A = 0: transparent) */
+extern int gx_frames;
+
 /* ---- arm9.c / arm7.c ---- */
 void arm9_init(void); void arm7_init(void);
 extern CpuCtx arm9_ctx, arm7_ctx;

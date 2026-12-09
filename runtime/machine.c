@@ -127,7 +127,8 @@ void dma_write_hook(int cpu, uint32_t off, int size) {
         uint32_t cnt_off = 0xB8 + ch * 12;
         if (off + (uint32_t)size > cnt_off + 2 && off <= cnt_off + 3) {
             uint32_t cnt; memcpy(&cnt, io + cnt_off, 4);
-            if ((cnt & 0x80000000u) && dma_timing(cpu, cnt) == 0) dma_run(cpu, ch);
+            int t = dma_timing(cpu, cnt);
+            if ((cnt & 0x80000000u) && (t == 0 || (cpu == 0 && t == 7))) dma_run(cpu, ch);   /* timing 7 = geometry FIFO: the FIFO never fills, so run at once */
         }
     }
 }
@@ -156,6 +157,7 @@ static void dma_trigger_vblank(int cpu) {
 void machine_tick(void) {
     machine_clock++;
     uint32_t line = rt_line();
+    if (line == 192) { gx_vblank(); if (gx_irq_mode()) irq_raise(0, 1u << 21); }
     for (int cpu = 0; cpu < 2; cpu++) {
         uint8_t *io = io_of(cpu);
         uint8_t ds = io[4];

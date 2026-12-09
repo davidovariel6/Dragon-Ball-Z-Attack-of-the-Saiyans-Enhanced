@@ -27,7 +27,18 @@ int main(int argc, char **argv) {
     if (getenv("DBZ_BREAK7")) arm7_ctx.break_pc = (uint32_t)strtoul(getenv("DBZ_BREAK7"), 0, 16);
     { extern uint32_t watch_lo, watch_hi; if (getenv("DBZ_WATCH")) { watch_lo = (uint32_t)strtoul(getenv("DBZ_WATCH"), 0, 16); watch_hi = watch_lo + 4; } }
     fprintf(stderr, "loaded arm9 %zu bytes, arm7 %zu bytes; running %llu frames\n", n9, n7, frames);
+    /* scripted input for headless tests: DBZ_INPUT="frame:keymask:frames,..." (keymask hex: KEYINPUT bits 0-9, bits 10/11 = X/Y); DBZ_TOUCH="frame:x:y:frames,..." */
+    struct { unsigned long long f; unsigned m, n; } inp[32]; int ninp = 0;
+    if (getenv("DBZ_INPUT")) { char *t = strdup(getenv("DBZ_INPUT")); for (char *s = strtok(t, ","); s && ninp < 32; s = strtok(NULL, ",")) { unsigned long long f; unsigned m, n; if (sscanf(s, "%llu:%x:%u", &f, &m, &n) == 3) { inp[ninp].f = f; inp[ninp].m = m; inp[ninp].n = n; ninp++; } } }
+    struct { unsigned long long f; int x, y; unsigned n; } tch[32]; int ntch = 0;
+    if (getenv("DBZ_TOUCH")) { char *t = strdup(getenv("DBZ_TOUCH")); for (char *s = strtok(t, ","); s && ntch < 32; s = strtok(NULL, ",")) { unsigned long long f; int x, y; unsigned n; if (sscanf(s, "%llu:%d:%d:%u", &f, &x, &y, &n) == 4) { tch[ntch].f = f; tch[ntch].x = x; tch[ntch].y = y; tch[ntch].n = n; ntch++; } } }
     for (unsigned long long line = 0; line < frames * 263; line++) {
+        if (line % 263 == 0) {
+            unsigned long long fr = line / 263; unsigned m = 0; touch_down = 0;
+            for (int i = 0; i < ninp; i++) if (fr >= inp[i].f && fr < inp[i].f + inp[i].n) m |= inp[i].m;
+            for (int i = 0; i < ntch; i++) if (fr >= tch[i].f && fr < tch[i].f + tch[i].n) { touch_down = 1; touch_x = tch[i].x; touch_y = tch[i].y; }
+            host_keys = (uint16_t)(m & 0x3FF); host_ext = (uint16_t)(m >> 10);
+        }
         for (int k = 0; k < 16; k++) {                          /* fine interleaving: the CPUs poll each other */
             cpu_run_slice(&arm9_ctx, 50);
             cpu_run_slice(&arm7_ctx, 25);
@@ -69,6 +80,7 @@ int main(int argc, char **argv) {
     if (getenv("DBZ_FINDV")) {                                       /* find a byte pattern (hex) in VRAM/palette/main RAM */
         extern void rt_find_video(const char *hex); rt_find_video(getenv("DBZ_FINDV"));
     }
+    { extern uint32_t gx_cmd_count[256]; fprintf(stderr, "3D frames %d; GX commands:", gx_frames); for (int c = 0; c < 256; c++) if (gx_cmd_count[c]) fprintf(stderr, " %02X:x%u", c, gx_cmd_count[c]); fprintf(stderr, "\n"); }
     { extern void rt_dump_screens(const char *); rt_dump_screens(getenv("DBZ_SHOT") ? getenv("DBZ_SHOT") : "build/shot"); }
     rt_eeprom_flush();
     rt_dump_state();

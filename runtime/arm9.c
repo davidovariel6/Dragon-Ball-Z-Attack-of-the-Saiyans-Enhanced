@@ -3,9 +3,11 @@
 #include "blocks.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
+#include <math.h>
 
 CpuCtx arm9_ctx;
-static uint8_t itcm[0x8000], dtcm[0x4000], pal[0x800], vram[0x800000], oam[0x800], io9[0x1100];
+static uint8_t itcm[0x8000], dtcm[0x4000], pal[0x800], vram[0xA4000], vview[0x800000], vdummy[16], oam[0x800], io9[0x1100];
 static uint32_t dtcm_base = 0x027C0000, dtcm_size = 0x4000;
 static uint32_t cp15_ctrl, cp15_dtcm_reg, cp15_itcm_reg;
 static int log_budget = 40;
@@ -15,6 +17,33 @@ uint8_t *rt_ram(void) { return ram; }
 
 static void unmapped(const char *what, uint32_t a, uint32_t v) {
     if (log_budget-- > 0) fprintf(stderr, "[arm9 bus] unmapped %s %08X (%08X)\n", what, a, v);
+}
+
+/* ---- VRAM banks A-I (storage in LCDC layout) mapped into the engines' BG/OBJ regions according to VRAMCNT ---- */
+static const struct { uint16_t cnt; uint32_t flat, size; } vbank[9] = {
+    { 0x240, 0x00000, 0x20000 }, { 0x241, 0x20000, 0x20000 }, { 0x242, 0x40000, 0x20000 }, { 0x243, 0x60000, 0x20000 }, { 0x244, 0x80000, 0x10000 },
+    { 0x245, 0x90000, 0x4000 }, { 0x246, 0x94000, 0x4000 }, { 0x248, 0x98000, 0x8000 }, { 0x249, 0xA0000, 0x4000 } };
+/* region 0 = engine A BG, 1 = engine B BG, 2 = engine A OBJ, 3 = engine B OBJ; returns the bank's offset inside the region or -1 */
+static int64_t vbank_base(int b, int region) {
+    uint8_t c = io9[vbank[b].cnt]; if (!(c & 0x80)) return -1;
+    int mst = c & 7, ofs = (c >> 3) & 3; int64_t fg = (ofs & 1) * 0x4000 + (ofs & 2) * 0x8000;
+    switch (region) {
+    case 0: if (b < 4) return mst == 1 ? ofs * 0x20000 : -1; if (b == 4) return mst == 1 ? 0 : -1; if (b < 7) return mst == 1 ? fg : -1; return -1;
+    case 1: if (b == 2) return mst == 4 ? 0 : -1; if (b == 7) return mst == 1 ? 0 : -1; if (b == 8) return mst == 1 ? 0x8000 : -1; return -1;
+    case 2: if (b < 2) return mst == 2 ? (ofs & 1) * 0x20000 : -1; if (b == 4) return mst == 2 ? 0 : -1; if (b == 5 || b == 6) return mst == 2 ? fg : -1; return -1;
+    default: if (b == 3) return mst == 4 ? 0 : -1; if (b == 8) return mst == 2 ? 0 : -1; return -1;
+    }
+}
+static uint8_t *vram_ptr(uint32_t a) {
+    int region = (a >> 21) & 7; uint32_t off = a & 0x1FFFFF;
+    if (region == 4) return off < sizeof vram ? vram + off : vdummy;
+    if (region < 4) for (int b = 0; b < 9; b++) { int64_t base = vbank_base(b, region); if (base >= 0 && off >= base && off < base + vbank[b].size) return vram + vbank[b].flat + (off - base); }
+    return vdummy;                                               /* unmapped VRAM reads garbage/zero, writes vanish */
+}
+const uint8_t *rt_vram_banks(void) { return vram; }
+static void build_vview(void) {
+    memset(vview, 0, sizeof vview);
+    for (int r = 0; r < 4; r++) for (int b = 0; b < 9; b++) { int64_t base = vbank_base(b, r); if (base >= 0) memcpy(vview + r * 0x200000 + base, vram + vbank[b].flat, vbank[b].size); }
 }
 
 static uint8_t *mem_ptr(uint32_t a) {
@@ -30,13 +59,27 @@ static uint8_t *mem_ptr(uint32_t a) {
         default: return NULL;
         }
     case 0x05: return pal + (a & 0x7FF);
-    case 0x06: return vram + (a & 0x7FFFFF);
+    case 0x06: return vram_ptr(a);
     case 0x07: return oam + (a & 0x7FF);
     }
     return NULL;
 }
 
 uint32_t rt_peek9(uint32_t a) { uint8_t *p = mem_ptr(a); uint32_t v = 0; if (p) memcpy(&v, p, 4); return v; }
+
+/* ---- hardware divider (0x280) and square-root unit (0x2B0): results are computed when read ---- */
+static void math_update(void) {
+    uint32_t cnt; memcpy(&cnt, io9 + 0x280, 4); int mode = cnt & 3;
+    int64_t num, den, q, r; memcpy(&num, io9 + 0x290, 8); memcpy(&den, io9 + 0x298, 8);
+    if (mode == 0) { num = (int32_t)num; den = (int32_t)den; } else if (mode == 1) den = (int32_t)den;
+    if (den == 0) { q = num < 0 ? 1 : -1; r = num; if (mode == 0) q = (int32_t)q; cnt |= 0x4000; }
+    else if (num == INT64_MIN && den == -1) { q = INT64_MIN; r = 0; cnt &= ~0x4000u; }
+    else { q = num / den; r = num % den; cnt &= ~0x4000u; }
+    cnt &= ~0x8000u; memcpy(io9 + 0x280, &cnt, 4); memcpy(io9 + 0x2A0, &q, 8); memcpy(io9 + 0x2A8, &r, 8);
+    uint32_t sc; memcpy(&sc, io9 + 0x2B0, 4); uint64_t sp; memcpy(&sp, io9 + 0x2B8, 8); if (!(sc & 1)) sp &= 0xFFFFFFFFu;
+    uint64_t root = (uint64_t)sqrtl((long double)sp); while (root * root > sp) root--; while ((root + 1) * (root + 1) <= sp) root++;
+    uint32_t r32 = (uint32_t)root; memcpy(io9 + 0x2B4, &r32, 4); sc &= ~0x8000u; memcpy(io9 + 0x2B0, &sc, 4);
+}
 
 /* ---- IO ---- */
 static uint32_t io_read(uint32_t a, int size) {
@@ -52,6 +95,8 @@ static uint32_t io_read(uint32_t a, int size) {
         uint32_t w = timers_read(0, off & ~3u) | (timers_read(0, (off & ~3u) + 2) << 16);
         return (w >> ((off & 3) * 8)) & (size == 4 ? 0xFFFFFFFFu : size == 2 ? 0xFFFFu : 0xFFu);
     }
+    if (off >= 0x600 && off < 0x6A4 && size == 4) return gx_read(off);
+    if (off >= 0x280 && off < 0x2C0) math_update();
     if (off == 0x130) return 0x03FF & ~host_keys;
     if (off == 0x247) return wramcnt;
     if (off == 0x204 && size >= 2) return exmemcnt;
@@ -60,6 +105,8 @@ static uint32_t io_read(uint32_t a, int size) {
 static void io_write(uint32_t a, uint32_t v, int size) {
     uint32_t off = a & 0xFFFFFF;
     if (off >= sizeof io9) return;
+    if (off >= 0x400 && off < 0x600 && size == 4) { if (off < 0x440) gx_write_fifo(v); else gx_write_port(off, v); return; }
+    if (off == 0x600 && size == 4) { gx_write_stat(v); return; }
     if (off == 0x180 && size >= 2) { ipc_sync_write(0, v); return; }
     if (off == 0x184 && size >= 2) { ipc_fifocnt_write(0, v); return; }
     if (off == 0x188 && size == 4) { ipc_fifo_send(0, v); return; }
@@ -194,15 +241,16 @@ void rt_dump_state(void) {
     nz = 0; for (unsigned i = 0; i < sizeof oam; i++) nz += oam[i] != 0; fprintf(stderr, "%u\n", nz);
 }
 
-void rt_video_state(const uint8_t **io, const uint8_t **p, const uint8_t **v, const uint8_t **o) { *io = io9; *p = pal; *v = vram; *o = oam; }
+void rt_video_state(const uint8_t **io, const uint8_t **p, const uint8_t **v, const uint8_t **o) { *io = io9; *p = pal; build_vview(); *v = vview; *o = oam; }
 
 void rt_find_video(const char *hex) {
     uint8_t pat[32]; int n = 0; for (const char *c = hex; c[0] && c[1] && n < 32; c += 2) { unsigned v; sscanf(c, "%2x", &v); pat[n++] = (uint8_t)v; }
-    for (unsigned i = 0; i + n <= sizeof vram; i++) if (!memcmp(vram + i, pat, n)) fprintf(stderr, "VRAM hit at flat %06X (addr %08X)\n", i, 0x6000000 + i);
+    for (unsigned i = 0; i + n <= sizeof vram; i++) if (!memcmp(vram + i, pat, n)) fprintf(stderr, "VRAM hit at LCDC offset %06X (addr %08X)\n", i, 0x6800000 + i);
     for (unsigned i = 0; i + n <= sizeof pal; i++) if (!memcmp(pal + i, pat, n)) fprintf(stderr, "PAL hit at %03X\n", i);
 }
 
 void arm9_init(void) {
+    gx_reset();
     cpu_init(&arm9_ctx, "arm9", 0, arm9_regions, ARM9_NREGIONS, 0x02000800u);
     arm9_ctx.io = io9; arm9_ctx.rd32 = a9_rd32; arm9_ctx.wr32 = a9_wr32; arm9_ctx.thumb = thumb_exec;
     arm9_ctx.irq_vec_addr = dtcm_base + 0x3FFC; arm9_ctx.bios_flag_addr = dtcm_base + 0x3FF8;

@@ -2,10 +2,12 @@
 #include "machine.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 void rt_video_state(const uint8_t **io, const uint8_t **pal, const uint8_t **vram, const uint8_t **oam);
 
-static const uint8_t *g_io, *g_pal, *g_vram, *g_oam;
+static const uint8_t *g_io, *g_pal, *g_vram, *g_oam, *g_banks;   /* g_vram: per-region view for BG/OBJ, g_banks: raw banks in LCDC layout */
+const uint8_t *rt_vram_banks(void);
 static int dbg_on, env_ready; static uint32_t layer_mask = 0xFFFFFFFFu;   /* DBZ_DBG / DBZ_LAYERS, read once */
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 static uint32_t rd32l(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
@@ -18,15 +20,15 @@ static const uint8_t *extpal_ptr(int eng, int obj, uint32_t byteoff) {
     uint32_t vcnt = 0x240;
     if (!eng && !obj) {                                         /* BG ext palette, engine A: E (64K), F/G (16K each, offset picks slot pair) */
         uint8_t e = g_io[vcnt + 4], f = g_io[vcnt + 5], g = g_io[vcnt + 6];
-        if ((e & 0x87) == 0x84) return g_vram + 0x880000 - 0x800000 + byteoff;
-        if ((f & 0x87) == 0x84) { uint32_t o = ((f >> 3) & 3) * 0x4000; if (byteoff >= o && byteoff < o + 0x4000) return g_vram + (0x890000 & 0x7FFFFF) + (byteoff - o); }
-        if ((g & 0x87) == 0x84) { uint32_t o = ((g >> 3) & 3) * 0x4000; if (byteoff >= o && byteoff < o + 0x4000) return g_vram + (0x894000 & 0x7FFFFF) + (byteoff - o); }
+        if ((e & 0x87) == 0x84) return g_banks + 0x880000 - 0x800000 + byteoff;
+        if ((f & 0x87) == 0x84) { uint32_t o = ((f >> 3) & 3) * 0x4000; if (byteoff >= o && byteoff < o + 0x4000) return g_banks + (0x890000 & 0x7FFFFF) + (byteoff - o); }
+        if ((g & 0x87) == 0x84) { uint32_t o = ((g >> 3) & 3) * 0x4000; if (byteoff >= o && byteoff < o + 0x4000) return g_banks + (0x894000 & 0x7FFFFF) + (byteoff - o); }
     } else if (!eng && obj) {                                   /* OBJ ext palette, engine A: F or G with MST 5 */
         uint8_t f = g_io[vcnt + 5], g = g_io[vcnt + 6];
-        if ((f & 0x87) == 0x85) return g_vram + (0x890000 & 0x7FFFFF) + (byteoff & 0x3FFF);
-        if ((g & 0x87) == 0x85) return g_vram + (0x894000 & 0x7FFFFF) + (byteoff & 0x3FFF);
+        if ((f & 0x87) == 0x85) return g_banks + (0x890000 & 0x7FFFFF) + (byteoff & 0x3FFF);
+        if ((g & 0x87) == 0x85) return g_banks + (0x894000 & 0x7FFFFF) + (byteoff & 0x3FFF);
     } else if (eng && !obj) {                                   /* BG ext palette, engine B: H */
-        if ((g_io[0x248] & 0x87) == 0x82) return g_vram + (0x898000 & 0x7FFFFF) + byteoff;
+        if ((g_io[0x248] & 0x87) == 0x82) return g_banks + (0x898000 & 0x7FFFFF) + byteoff;
     }
     return NULL;
 }
@@ -61,6 +63,13 @@ static void draw_text_bg(Px *line, int y, int eng, int n, uint16_t cnt, uint32_t
         if (bpp8) idx = g_vram[ta + fy * 8 + fx]; else { uint8_t b = g_vram[ta + fy * 4 + fx / 2]; idx = (fx & 1) ? b >> 4 : b & 15; if (idx) idx += palnum * 16; }
         if (!idx) continue;
         if (!line[x].set || prio <= line[x].prio) { line[x].col = rgb(bg_color(eng, dispcnt, n, cnt, palnum, idx, bpp8)); line[x].prio = (uint8_t)prio; line[x].set = 1; }
+    }
+}
+
+static void draw_3d(Px *line, int y, int prio) {
+    for (int x = 0; x < 256; x++) {
+        uint32_t c = gx_frame[y * 256 + x]; if (!(c >> 24)) continue;
+        if (!line[x].set || prio <= line[x].prio) { line[x].col = c & 0xFFFFFF; line[x].prio = (uint8_t)prio; line[x].set = 1; }
     }
 }
 
@@ -143,7 +152,7 @@ static void render_engine(uint32_t *fb, int eng) {
                     uint16_t cnt = rd16(g_io + regb + 8 + 2 * n);
                     if ((cnt & 3) != pri) continue;
                     int bgmode = dispcnt & 7;
-                    if (n == 0 && !eng && (dispcnt & 8)) continue;       /* 3D layer */
+                    if (n == 0 && !eng && (dispcnt & 8)) { draw_3d(line, y, cnt & 3); continue; }       /* 3D layer */
                     int ext = (bgmode == 3 && n == 3) || (bgmode >= 4 && n == 2) || (bgmode == 5 && n == 3) || (bgmode == 1 && n == 2) || (bgmode == 2 && (n == 2 || n == 3)) || (bgmode == 6 && n == 2);
                     if (bgmode == 3 && n == 3 || bgmode == 4 && n == 3 && 0) draw_ext_bg(line, y, eng, n, cnt, dispcnt);
                     else if (ext && (bgmode == 5)) draw_ext_bg(line, y, eng, n, cnt, dispcnt);
@@ -158,11 +167,12 @@ static void render_engine(uint32_t *fb, int eng) {
 
 /* Renders both engines into XRGB8888 buffers of 256x192; top/bottom follow POWCNT1. */
 void rt_render_screens(uint32_t *top, uint32_t *bottom) {
-    rt_video_state(&g_io, &g_pal, &g_vram, &g_oam);
+    rt_video_state(&g_io, &g_pal, &g_vram, &g_oam); g_banks = rt_vram_banks();
     if (!env_ready) { env_ready = 1; dbg_on = getenv("DBZ_DBG") != NULL; if (getenv("DBZ_LAYERS")) layer_mask = (uint32_t)strtoul(getenv("DBZ_LAYERS"), 0, 16); }
     static uint32_t a[256 * 192], b[256 * 192];
     render_engine(a, 0); render_engine(b, 1);
     uint32_t powcnt = rd16(g_io + 0x304);
+    if (getenv("DBZ_REGS")) { fprintf(stderr, "[regs] powcnt %04X\n", powcnt); for (int e = 0; e < 2; e++) { uint32_t rb = e ? 0x1000 : 0; fprintf(stderr, "[regs] eng %c dispcnt %08X bgcnt %04X %04X %04X %04X\n", 'A' + e, rd32l(g_io + rb), rd16(g_io + rb + 8), rd16(g_io + rb + 10), rd16(g_io + rb + 12), rd16(g_io + rb + 14)); } }
     memcpy(top, (powcnt & 0x8000) ? a : b, sizeof a); memcpy(bottom, (powcnt & 0x8000) ? b : a, sizeof a);
 }
 
