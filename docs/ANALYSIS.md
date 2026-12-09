@@ -1,0 +1,37 @@
+# ROM analysis (EU, BRPP)
+
+Structural findings only, derived from the user's own dump with `ndsx`. No ROM bytes are stored here.
+
+## Code layout (big simplification for the recomp)
+- **No overlays**: overlay tables (ARM9 and ARM7) are empty (offset/size 0). All ARM9 code is in `arm9.bin`.
+- ARM9 is **not compressed** (`compressed_static_end` = 0 in the module params, found via the `0x2106C0DE` marker at arm9.bin+0xBBC).
+- Static image: 0x02000000–0x0209F7A0 (secure area at start). Static BSS: 0x0209F7A0–0x020DF9E0.
+- One **autoload block**: ITCM, dest 0x01FF8000, size 0x3A60, no BSS. Autoload list at arm9.bin+0xA3260 (0x020A3260).
+- SDK version word 0x04027538 (NitroSDK 4.x/5.x era), backup lib `[SDK+NINTENDO:BACKUP]`; ARM9 contains libc (strftime, printf float tables) and an `/snd/sound_data.sdat` reference.
+- Consequence: recompile ARM9 as one flat 0x02000000 image + ITCM blob; no overlay loader needed.
+
+## Data (7010 files, ~ 100 MB of game data in a 128 MiB ROM)
+The game uses a custom engine (Dimps-style). Formats are mostly proprietary with 4-byte magics:
+
+| Ext | Count | Magic / note |
+|---|---|---|
+| `.sb` | 3599 | `SB  ` script bytecode (offset table at 0x08); under `script/` incl. languages `EN/FR/GR` x `cf, cf0, cf1` |
+| `.map` | 500 | `dMAP` field/battle maps (largest: 42 MB) |
+| `.chr` | 470 | `dCHR` character/enemy models or sprites |
+| `.evd` / `.esd` / `.esp` | 1074 / 893 / 181 | event data (`ESD` magic; `.evd` contains `EVD` after a short header) |
+| `.img` / `.imp` | 119 / 36 | `dIMG` / `dIMP` images (palette + tiles); `imp` looks compressed |
+| `.ima` | 59 | battle cutscene image/anim packs (count + offset table) |
+| `.bst` | 57 | `dBST` bust-up portraits |
+| `.a` | 7 | icon archives (offset table, 64 KiB) |
+| `.zea` | 1 | `azEF` effect pack (`etc/pe.zea`, 4.6 MB) |
+| `bdat.bin` | per language | count 0x23 + offset table (battle/text data), EN/FR |
+| `.fnt` | 2 | `latin0/1.fnt` font tables |
+| `.sdat` | 1 | standard Nitro SDAT (`snd/sound_data.sdat`, 10.9 MB): SYMB 0x40, INFO 0x213D, FAT 0x2180, FILE 0xB6C |
+
+Top-level dirs: `btl` (battle), `ef` (effects), `etc`, `fld` (field/world), `menu`, `script`, `snd`.
+
+## Open questions / next steps
+1. Disassemble ARM9 (capstone): find function boundaries, ARM vs Thumb, vtables, jump tables. Identify SDK functions (FS/OS/GX/SND) by signature to map them to host implementations.
+2. Reverse the file loader (`FS_` path reads) to see which formats the code decodes and where decompression lives (`dIMP`/`dMAP`/`dCHR` look LZ-style).
+3. Decode `SB` bytecode (header: version 1, count, offsets) and `dIMG` to get first rendered assets for the runtime.
+4. Check whether `.evd`/`.esd` pairs are event timelines referenced by `SB`.
