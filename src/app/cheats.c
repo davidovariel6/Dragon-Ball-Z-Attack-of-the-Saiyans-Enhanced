@@ -68,7 +68,7 @@ static void load_db(const char *dat, const char *game, uint32_t crc) {
     if (p + 36 > sz) { free(d); return; }
     int items = d[p] | d[p + 1] << 8; p += 4 + 32;
     int folder = -1, left = 0, skip_left = 0;                     /* skip_left: children of a folder that is left out */
-    for (int i = 0; i < items && p + 4 <= sz && g_ncheats < CHEATS_MAX; i++) {   /* CHEATS_MAX keeps the front end's list array large enough */
+    for (int i = 0; i < items && p + 4 <= sz && g_ncheats < CHEATS_MAX - 8; i++) {   /* the last 8 entries are kept free for our own codes (add_extras); CHEATS_MAX keeps the front end's list array large enough */
         int count = d[p] | d[p + 1] << 8, flags = d[p + 2] | d[p + 3] << 8; p += 4;
         char *name = dup_clean(CSTR(0)), *note = dup_clean(CSTR(1));
         int bl = ci_has(name, "backlight");                  /* the DS backlight codes mean nothing on a PC: left out */

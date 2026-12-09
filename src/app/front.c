@@ -147,6 +147,7 @@ static void ch_refilter(void) {
     for (int i = 0; i < g_ncheats; i++) {
         Cheat *c = &g_cheats[i];
         if (c->parent >= 0 && !g_cheats[c->parent].open) continue;
+        if (ch_nvis >= CHEATS_MAX) break;
         ch_vis[ch_nvis++] = i;
     }
     if (ch_sel >= ch_nvis) ch_sel = ch_nvis ? ch_nvis - 1 : 0;
