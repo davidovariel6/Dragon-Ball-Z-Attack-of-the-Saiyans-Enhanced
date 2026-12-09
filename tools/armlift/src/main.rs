@@ -10,9 +10,17 @@ struct Cfg { name: &'static str, regions: Vec<(u32, u32, u32)>, roots: Vec<u32>,
 static CFG: OnceLock<Cfg> = OnceLock::new();
 fn cfg() -> &'static Cfg { CFG.get().unwrap() }
 fn region(a: u32) -> Option<(u32, u32, u32)> { cfg().regions.iter().copied().find(|&(b, s, _)| a >= b && a < b + s) }
-fn arm9_cfg() -> Cfg {
-    // static image + one ITCM autoload block (see docs/ANALYSIS.md)
-    Cfg { name: "arm9", regions: vec![(0x0200_0000, 0x9F7A0, 0), (0x01FF_8000, 0x3A60, 0x9F7A0)], roots: vec![0x0200_0800], loose_limit: 0x0209_3000 }
+fn arm9_cfg(d: &[u8]) -> Cfg {
+    // static image + the ITCM autoload block, both read from the module parameters at the end of the binary (the EU and USA builds differ in size);
+    // docs/ANALYSIS.md. `loose_limit` is where the code ends and data begins (found by comparing the two builds).
+    let magic = d.windows(4).position(|w| w == [0x21, 0x06, 0xC0, 0xDE]).expect("no NitroSDK module parameters in the ARM9 binary");
+    let rd = |o: usize| u32::from_le_bytes(d[o..o + 4].try_into().unwrap());
+    let p = magic - 0x1C;
+    let (list, auto_start) = (rd(p) - 0x0200_0000, rd(p + 8));
+    let stat = auto_start - 0x0200_0000;
+    let (itcm_addr, itcm_size) = (rd(list as usize), rd(list as usize + 4));
+    let loose = match stat { 0x9F7A0 => 0x0209_3000, 0x9F8E0 => 0x0209_2FDC, _ => { eprintln!("unknown ARM9 build (static size {stat:#x}): only the EU and USA releases are known"); exit(1) } };
+    Cfg { name: "arm9", regions: vec![(0x0200_0000, stat, 0), (itcm_addr, itcm_size, stat)], roots: vec![0x0200_0800], loose_limit: loose }
 }
 fn arm7_cfg() -> Cfg {
     // crt0 in main RAM, then two autoloaded blocks: code in ARM7 WRAM and a block at the top of main RAM
@@ -20,12 +28,13 @@ fn arm7_cfg() -> Cfg {
 }
 const BLOCKS_PER_FILE: usize = 1500;
 
+fn word_at(d: &[u8], o: usize) -> u32 { u32::from_le_bytes(d[o..o + 4].try_into().unwrap()) }
 fn word(d: &[u8], a: u32) -> u32 {
     let (b, _, off) = region(a).expect("address outside code regions");
     let o = (a - b + off) as usize;
     u32::from_le_bytes(d[o..o + 4].try_into().unwrap())
 }
-fn in_code(a: u32) -> bool { region(a).is_some() && a & 3 == 0 && !(cfg().name == "arm9" && a >= 0x0209_3000) }
+fn in_code(a: u32) -> bool { region(a).is_some() && a & 3 == 0 && !(cfg().name == "arm9" && a >= cfg().loose_limit) }
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -39,8 +48,8 @@ fn main() {
     }
     if a.len() < 3 { eprintln!("usage: armlift [arm9|arm7] <binary> <outdir>"); exit(2); }
     let (which, bin, out) = if a.len() >= 4 { (a[1].as_str(), &a[2], &a[3]) } else { ("arm9", &a[1], &a[2]) };
-    CFG.set(if which == "arm7" { arm7_cfg() } else { arm9_cfg() }).ok().unwrap();
     let d = fs::read(bin).expect("read binary");
+    CFG.set(if which == "arm7" { arm7_cfg() } else { arm9_cfg(&d) }).ok().unwrap();
     fs::create_dir_all(out).unwrap();
 
     // ---- discovery ----
@@ -129,6 +138,9 @@ fn main() {
     let mut blocks: Vec<u32> = leaders.iter().copied().filter(|l| insns.contains_key(l)).collect();
     blocks.sort();
     let regs = &cfg().regions;
+    // the two places of the battle result that add the experience / AP gain: `ldr/ldrh ...` followed by `add rX, rX, r0` (same code in both builds, other addresses)
+    let find = |a: u32, b: u32| -> u32 { (0..d.len().saturating_sub(7)).step_by(4).find(|&o| word_at(&d, o) == a && word_at(&d, o + 4) == b).map(|o| 0x0200_0000 + o as u32 + 4).unwrap_or(0) };
+    let hooks: [u32; 2] = if name == "arm9" { [find(0xE191_10B7, 0xE083_3000), find(0xE591_20C4, 0xE082_2000)] } else { [0, 0] };
     let mut decls = String::from("#pragma once\n#include \"arm_rt.h\"\n");
     let mut tabs: Vec<String> = regs.iter().enumerate().map(|(i, _)| format!("static const ArmBlock {name}_tab{i}[] = {{\n")).collect();
     for (fi, chunk) in blocks.chunks(BLOCKS_PER_FILE).enumerate() {
@@ -145,7 +157,7 @@ fn main() {
                 writeln!(body, "L_{ad:08X}: /* {:08X} */", word(&d, ad)).unwrap();
                 // Cheat hooks: the experience / AP gain `add rX, rX, r0` of the battle result can be shifted left by the cheat multiplier (cheat_shift[]);
                 // the Action Replay codes patch this instruction in memory, which cannot work in recompiled code. ARM9 only, EU ROM addresses.
-                let hook = if name == "arm9" { match ad { 0x02058868 => Some(0), 0x02058880 => Some(1), _ => None } } else { None };
+                let hook = if name == "arm9" { hooks.iter().position(|&h| h == ad) } else { None };
                 match hook {
                     Some(k) if l.code.contains("r = a + b;") => body.push_str(&l.code.replace("r = a + b;", &format!("r = a + (b << cheat_shift[{k}]);"))),
                     _ => body.push_str(&l.code),

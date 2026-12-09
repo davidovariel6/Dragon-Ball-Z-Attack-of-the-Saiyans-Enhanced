@@ -1,40 +1,45 @@
 @echo off
-rem Lifts extracted\arm9.bin and arm7.bin to C and builds build\dbz.exe (and dev\bin\boot.exe, the headless test harness, when dev\boot.c exists; build\ holds only the game: dbz.exe + SDL3.dll). Needs cargo + clang.
+rem Lifts arm9.bin and arm7.bin of %EXTRACTED% to C and builds %BUILD%\dbz.exe (and dev\bin\boot.exe, the headless test harness, when dev\boot.c exists; %BUILD%\ holds only the game: dbz.exe + SDL3.dll). Needs cargo + clang.
 cd /d "%~dp0.."
-set INC=-I src\core -I src\app
+rem EXTRACTED / BUILD: folders of the ROM files and of the result (defaults: extracted, build); the USA test build uses dev\usa and dev\build-usa
+if "%EXTRACTED%"=="" set EXTRACTED=extracted
+if "%BUILD%"=="" set BUILD=build
+if "%BOOT%"=="" set BOOT=dev\bin\boot.exe
+set R=%CD%
+set CDF=%CD:\=/%
 cargo build --release -p armlift || exit /b 1
-if not exist extracted\arm9.bin ( echo run ndsx first & exit /b 1 )
-target\release\armlift.exe arm9 extracted\arm9.bin build\gen || exit /b 1
-target\release\armlift.exe arm7 extracted\arm7.bin build\gen7 || exit /b 1
-if not exist build\obj9 mkdir build\obj9
-if not exist build\obj7 mkdir build\obj7
-if not exist build\objc mkdir build\objc
-pushd build\obj9 && clang -O1 -w -c -I ..\..\src\core -I ..\gen ..\..\src\core\arm9.c ..\gen\*.c || exit /b 1
+if not exist %EXTRACTED%\arm9.bin ( echo run ndsx first & exit /b 1 )
+target\release\armlift.exe arm9 %EXTRACTED%\arm9.bin %BUILD%\gen || exit /b 1
+target\release\armlift.exe arm7 %EXTRACTED%\arm7.bin %BUILD%\gen7 || exit /b 1
+if not exist %BUILD%\obj9 mkdir %BUILD%\obj9
+if not exist %BUILD%\obj7 mkdir %BUILD%\obj7
+if not exist %BUILD%\objc mkdir %BUILD%\objc
+pushd %BUILD%\obj9 && clang -O1 -w -c -I %R%\src\core -I ..\gen %R%\src\core\arm9.c ..\gen\*.c || exit /b 1
 popd
-pushd build\obj7 && clang -O1 -w -c -DCPU7 -I ..\..\src\core -I ..\gen7 ..\..\src\core\arm7.c ..\gen7\*.c || exit /b 1
+pushd %BUILD%\obj7 && clang -O1 -w -c -DCPU7 -I %R%\src\core -I ..\gen7 %R%\src\core\arm7.c ..\gen7\*.c || exit /b 1
 popd
-pushd build\objc && clang -O1 -w -c -I ..\..\src\core ..\..\src\core\cpu.c ..\..\src\core\machine.c ..\..\src\core\render.c ..\..\src\core\gx.c ..\..\src\core\audio.c || exit /b 1
+pushd %BUILD%\objc && clang -O1 -w -c -I %R%\src\core %R%\src\core\cpu.c %R%\src\core\machine.c %R%\src\core\render.c %R%\src\core\gx.c %R%\src\core\audio.c || exit /b 1
 popd
 rem headless test harness (development only, not part of the repository)
 if exist dev\boot.c (
   if not exist dev\bin mkdir dev\bin
   clang -O1 -w -c -I src\core -I src\app dev\boot.c -o dev\bin\boot.o || exit /b 1
   clang -O1 -w -c -I src\core -I src\app src\app\cheats.c -o dev\bin\cheats.o || exit /b 1
-  clang build\obj9\*.o build\obj7\*.o build\objc\*.o dev\bin\boot.o dev\bin\cheats.o -o dev\bin\boot.exe || exit /b 1
-  echo built dev\bin\boot.exe
+  clang %BUILD%\obj9\*.o %BUILD%\obj7\*.o %BUILD%\objc\*.o dev\bin\boot.o dev\bin\cheats.o -o %BOOT% || exit /b 1
+  echo built %BOOT%
 )
 rem SDL3 front end; SDL3_DIR is the SDL3 VC dev package (contains include\ and lib\x64\)
 if "%SDL3_DIR%"=="" set SDL3_DIR=%CD%\deps\sdl3\SDL3-3.4.22
 if not exist "%SDL3_DIR%\include\SDL3\SDL.h" set SDL3_DIR=%USERPROFILE%\source\SDL3\SDL3-3.4.22
 if not exist "%SDL3_DIR%\include\SDL3\SDL.h" ( echo SDL3_DIR not found, skipping dbz.exe & exit /b 0 )
-if not exist build\objf mkdir build\objf
-pushd build\objf && clang -O1 -w -c -I ..\..\src\core -I ..\..\src\app -I "%SDL3_DIR%\include" ..\..\src\app\front.c ..\..\src\app\settings.c ..\..\src\app\menu_items.c ..\..\src\app\menu_win32.c ..\..\src\app\cheats.c || exit /b 1
+if not exist %BUILD%\objf mkdir %BUILD%\objf
+pushd %BUILD%\objf && clang -O1 -w -c -I %R%\src\core -I %R%\src\app -I "%SDL3_DIR%\include" %R%\src\app\front.c %R%\src\app\settings.c %R%\src\app\menu_items.c %R%\src\app\menu_win32.c %R%\src\app\cheats.c || exit /b 1
 popd
 set RES=
-if exist extracted\icon.ico (
-  > build\app.rc echo 1 ICON "..\\extracted\\icon.ico"
-  pushd build && llvm-rc /FO app.res app.rc && popd && set RES=build\app.res
+if exist %EXTRACTED%\icon.ico (
+  > %BUILD%\app.rc echo 1 ICON "%CDF%/%EXTRACTED:\=/%/icon.ico"
+  pushd %BUILD% && llvm-rc /FO app.res app.rc && popd && set RES=%BUILD%\app.res
 )
-clang -Xlinker /SUBSYSTEM:WINDOWS -Xlinker /ENTRY:mainCRTStartup build\obj9\*.o build\obj7\*.o build\objc\cpu.o build\objc\machine.o build\objc\render.o build\objc\gx.o build\objc\audio.o build\objf\*.o %RES% -L "%SDL3_DIR%\lib\x64" -lSDL3 -luser32 -lgdi32 -ldwmapi -lshell32 -lcomdlg32 -o build\dbz.exe || exit /b 1
-copy /y "%SDL3_DIR%\lib\x64\SDL3.dll" build\ >nul
-echo built build\dbz.exe
+clang -Xlinker /SUBSYSTEM:WINDOWS -Xlinker /ENTRY:mainCRTStartup %BUILD%\obj9\*.o %BUILD%\obj7\*.o %BUILD%\objc\cpu.o %BUILD%\objc\machine.o %BUILD%\objc\render.o %BUILD%\objc\gx.o %BUILD%\objc\audio.o %BUILD%\objf\*.o %RES% -L "%SDL3_DIR%\lib\x64" -lSDL3 -luser32 -lgdi32 -ldwmapi -lshell32 -lcomdlg32 -o %BUILD%\dbz.exe || exit /b 1
+copy /y "%SDL3_DIR%\lib\x64\SDL3.dll" %BUILD%\ >nul
+echo built %BUILD%\dbz.exe

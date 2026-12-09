@@ -270,13 +270,17 @@ int main(int argc, char **argv) {
         if (g_set.rom[0]) snprintf(rompath, sizeof rompath, "%s", g_set.rom);
         else {
             char dir[700]; snprintf(dir, sizeof dir, "%s../rom", base); int n = 0; char **f = SDL_GlobDirectory(dir, "*.nds", SDL_GLOB_CASEINSENSITIVE, &n);
-            if (f && n > 0) snprintf(rompath, sizeof rompath, "%s/%s", dir, f[0]); else rompath[0] = 0;
+            char want[4] = { 0 }; { char hp[800]; snprintf(hp, sizeof hp, "%s/header.bin", datadir); FILE *h = fopen(hp, "rb"); if (h) { fseek(h, 0xC, SEEK_SET); if (fread(want, 1, 4, h) != 4) want[0] = 0; fclose(h); } }
+            rompath[0] = 0;                                                  /* several ROMs in the folder: take the one of the same release as the built game (EU / USA) */
+            for (int i = 0; f && i < n; i++) { char p2[800], c[4] = { 0 }; snprintf(p2, sizeof p2, "%s/%s", dir, f[i]);
+                FILE *r = fopen(p2, "rb"); if (r) { fseek(r, 0xC, SEEK_SET); if (fread(c, 1, 4, r) != 4) c[0] = 0; fclose(r); }
+                if (!rompath[0] || !memcmp(c, want, 4)) snprintf(rompath, sizeof rompath, "%s", p2); if (!memcmp(c, want, 4)) break; }
             SDL_free(f);
         }
     }
     snprintf(savepath, sizeof savepath, "%s", argc > 3 ? argv[3] : "");
     if (!savepath[0]) snprintf(savepath, sizeof savepath, "%sdbz.sav", base);
-    if (!rompath[0] || !exists(rompath)) fail("No ROM found.\nPut your Dragon Ball Z - Attack of the Saiyans (EU) .nds file into the rom folder, or run the installer.");
+    if (!rompath[0] || !exists(rompath)) fail("No ROM found.\nPut your Dragon Ball Z - Attack of the Saiyans (EU or USA) .nds file into the rom folder, or run the installer.");
 
     load(datadir, "arm9.bin", ram, 0x400000);
     load(datadir, "arm7.bin", ram + 0x380000, 0x80000);
@@ -284,6 +288,9 @@ int main(int argc, char **argv) {
     uint32_t chip = 0x00000FC2; memcpy(ram + 0x3FF800, &chip, 4); memcpy(ram + 0x3FFC00, &chip, 4);
     uint16_t boot = 1; memcpy(ram + 0x3FFC40, &boot, 2);
     FILE *rom = fopen(rompath, "rb"); if (!rom) fail("The ROM file cannot be opened.");
+    { char rc[4] = { 0 }; if (fread(rc, 1, 4, (fseek(rom, 0xC, SEEK_SET), rom)) == 4 && memcmp(rc, ram + 0x3FFE00 + 0xC, 4)) {     /* the game was built from another release than this ROM */
+        char m[300]; snprintf(m, sizeof m, "This ROM is %.4s, but the game in the data folder was built from %.4s.\nRun the installer again with this ROM (a USA and a Europe game each need their own folder).", rc, ram + 0x3FFE00 + 0xC); fail(m); }
+      fseek(rom, 0, SEEK_SET); }
     rt_card_set_rom(rom);
     wramcnt = 3;
     rt_eeprom_init(savepath);

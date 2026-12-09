@@ -17,7 +17,7 @@
 
 ---
 
-A static recompilation of *Dragon Ball Z: Attack of the Saiyans* (Europe, game code `BRPP`): the game's own ARM code is translated to C and compiled for your PC, with a modern window around it. The same idea as the DQIX Enhanced project, applied to this game. Higher resolution, widescreen, cheats and mods are on the [roadmap](docs/ROADMAP.md).
+A static recompilation of *Dragon Ball Z: Attack of the Saiyans* (Europe `BRPP` or USA `BRPE`): the game's own ARM code is translated to C and compiled for your PC, with a modern window around it. The same idea as the DQIX Enhanced project, applied to this game. Higher resolution, widescreen, cheats and mods are on the [roadmap](docs/ROADMAP.md).
 
 | | |
 |---|---|
@@ -31,7 +31,7 @@ The ROM and everything extracted from it are never part of this repository.
 
 ## Install
 
-You need a Windows 10 or 11 PC (64-bit), about 6 GB free, an internet connection, and a `.nds` file made from **your own** *Dragon Ball Z: Attack of the Saiyans* (Europe) cartridge. The game is not included and this project cannot give it to you.
+You need a Windows 10 or 11 PC (64-bit), about 6 GB free, an internet connection, and a `.nds` file made from **your own** *Dragon Ball Z: Attack of the Saiyans* (Europe or USA) cartridge. The game is not included and this project cannot give it to you.
 
 1. Download the project: **[main.zip](https://github.com/mogelpeter/Dragon-Ball-Z---Attack-of-the-Saiyans-Enhanced/archive/refs/heads/main.zip)** (or a release zip once there is one) and extract it.
 2. Double-click **`Install.bat`**.
@@ -72,7 +72,8 @@ Work in progress. The full list, what is verified and what is next is in the **[
 | Installer, uninstaller | Working |
 | Battles, all later chapters | Not tested yet |
 | 3D extras (toon, fog, edge marking, anti-aliasing) | Missing |
-| USA version, cheats, gamepad, hi-res, widescreen | Planned |
+| USA version, cheats, gamepad | Working |
+| Hi-res, widescreen, save slots | Planned |
 
 ## How it works
 

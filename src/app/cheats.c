@@ -165,10 +165,9 @@ static void run_code(const uint32_t *w, int n) {
 static void classify(Cheat *c, uint32_t code_end) {
     /* the experience / AP multipliers: "if [code] == original then write the new instruction half": the new instruction is `add rX, rX, r0, lsl #n` */
     if (c->nwords >= 4 && (c->words[0] >> 28) == 5 && (c->words[2] >> 28) == 1) {
-        uint32_t a = c->words[0] & 0x0FFFFFFF, v = c->words[3] & 0xFFFF;
-        if ((a == 0x02058864 && c->words[1] == 0xE19110B7 && (c->words[2] & 0x0FFFFFFF) == 0x02058868) || (a == 0x0205887C && c->words[1] == 0xE59120C4 && (c->words[2] & 0x0FFFFFFF) == 0x02058880)) {
-            c->hook = a == 0x02058864 ? 0 : 1; c->hook_shift = (v >> 7) & 31; return;
-        }
+        uint32_t a = c->words[0] & 0x0FFFFFFF, v = c->words[3] & 0xFFFF;                       /* the addresses differ between the EU and USA builds, the instruction words do not */
+        int h = c->words[1] == 0xE19110B7 ? 0 : c->words[1] == 0xE59120C4 ? 1 : -1;
+        if (h >= 0 && (c->words[2] & 0x0FFFFFFF) == a + 4) { c->hook = h; c->hook_shift = (v >> 7) & 31; return; }
     }
     for (int i = 0; i + 1 < c->nwords; i += 2) {
         uint32_t a = c->words[i], op = a >> 28, x = a & 0x0FFFFFFF;

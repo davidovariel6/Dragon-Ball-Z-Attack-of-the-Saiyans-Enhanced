@@ -4,9 +4,9 @@
 
 **Where DBZ Attack of the Saiyans Enhanced stands and what comes next.**
 
-![Done](https://img.shields.io/badge/done-10-2f855a?style=flat-square)
+![Done](https://img.shields.io/badge/done-11-2f855a?style=flat-square)
 ![In progress](https://img.shields.io/badge/in%20progress-2-b7791f?style=flat-square)
-![Planned](https://img.shields.io/badge/planned-7-4a5568?style=flat-square)
+![Planned](https://img.shields.io/badge/planned-6-4a5568?style=flat-square)
 
 *Last updated: 2026-12-09*
 
@@ -24,7 +24,7 @@
 | 4 | Runtime: 2D engines, 3D engine, VRAM, input, touch, saves, divider, audio | ✅ Done (3D extras open) |
 | 5 | Application shell: window, menu, settings, installer, uninstaller, icon | ✅ Done |
 | 6 | Playing through the game (intro, house, island, save point) | 🔶 In progress |
-| 7 | USA ROM support | ⬜ Planned |
+| 7 | USA ROM support | ✅ Done |
 | 8 | Cheats from `usrcheat.dat` | ✅ Done |
 | 9 | Gamepad + controls editor | ✅ Done |
 | 10 | Enhanced mode (hi-res 3D) | ⬜ Planned |
@@ -46,6 +46,7 @@
 - **Cheats.** Own menu *Cheats* after *View* (*Cheat list...* F4, *Turn all cheats off*). `usrcheat.dat` (next to the game or in the project folder; drop a newer file on the window to update) is read for this game's code; the list shows folders and codes, Enter toggles, the note of the selected code ("Press Select" ...) is shown, the enabled set is kept in `cheats.ini`. Action Replay codes run on main RAM after every frame: writes, conditions (they guard everything up to `D0` / `D2`, including the Select / R+Up key conditions), loops (Y+1 passes), offsets and the `D6..DB` load / store codes. The experience and AP multipliers (x2..x128) patch an instruction, which cannot work in recompiled code, so `armlift` emits a shiftable add at those two places (`cheat_shift[]`) and the cheats set the shift. Codes that rewrite program code or hardware (the two backlight codes) are greyed out as not available.
   Verified: 52 codes found; every code was run against a RAM snapshot taken at the first save point and changes exactly its own fields (all 8 party slots, none beyond; items; money); a headless run to the save point with money / item / rage cheats on writes a save that differs from the plain one only in the cheated fields and the checksum (`dev/cheat_save_test.py`, `dev/cheat_dump.c`).
 - **Frame rate** is shown in the window title by default again (*View > Show the frame rate*).
+- **USA ROM (BRPE).** Both releases are supported: `armlift` reads the ARM9 layout from the NitroSDK module parameters and knows both builds' code limits, the cheat hooks are found by instruction words, the wizard accepts BRPP and BRPE, the front end picks the ROM matching the built game and refuses the other release with a clear message. One game folder per release (run the installer again for the other). Verified: the USA ROM lifts, links and runs the intro, Gohan's house and its dialogue in the headless harness; `dbz.exe` starts with it (`scripts/build.bat` takes `EXTRACTED` / `BUILD` / `BOOT` for a second build).
 
 ## In progress
 
@@ -58,9 +59,6 @@
 *Lesson:* the "island ignores input" bug was the test harness silently dropping scripted inputs beyond 512 entries, not the game.
 
 ## Planned (in this order)
-
-### 7. USA ROM support
-A USA ROM is present locally. Make `ndsx`, `armlift` and `installer/prepare.ps1` handle both regions: detect by game code, per-region addresses for the few hard-coded quirks (IPC, file system, save), separate `data` folders, a ROM picker in the wizard and settings. One shared runtime.
 
 ### 10. Enhanced mode
 Render the 3D at 2x to 8x on the GPU (OpenGL / SDL GPU), smooth textures.
@@ -76,6 +74,7 @@ Several save slots, a bug report on F10, a check for new releases.
 Version stamp, ROM hash check, rebuild / update flow, Linux and Steam Deck.
 
 ## Not verified yet
+- USA: playing on to the save point and a USA save (the scripted route is timed for the EU text), the full installer run with a USA ROM, USA cheat codes in the game.
 - Export / Import save dialogs (the code behind them is tested; the native dialogs were not opened).
 - Cheats in a real fight: that the experience / AP multipliers (shift hook) really multiply, and that the save before the Radditz fight stays healthy with cheats on (the old report of a corrupted save: the first version ran codes wrongly: after a failed key condition it ran the rest of the code unconditionally, and the per-character load / store codes used wrong addresses; this could not be reproduced headless because the first fight cannot be reached automatically). The Cheats window and the new menu by eye.
 - Controls editor drawing and rebinding by eye, and a real gamepad (code builds, `controls.ini` round trip checked), folder picker in the wizard, *Reset* menu item.

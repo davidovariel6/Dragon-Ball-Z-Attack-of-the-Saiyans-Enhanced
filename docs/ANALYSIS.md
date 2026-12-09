@@ -1,4 +1,4 @@
-# ROM analysis (EU, BRPP)
+# ROM analysis (EU, BRPP; the USA build BRPE is lifted the same way, see below)
 
 Structural findings only, derived from the user's own dump with `ndsx`. No ROM bytes are stored here.
 
@@ -118,3 +118,7 @@ Not yet: 3D geometry engine, window/blend/mosaic effects, ext-palette corner cas
 - **Hardware divider/sqrt** (0x280-0x2BF) are emulated (results computed on read). The game builds its projection matrix with them: without it the matrix was all zero and every vertex collapsed to the origin.
 - `DBZ_INPUT="frame:hexmask:frames,..."` and `DBZ_TOUCH="frame:x:y:frames,..."` script input for `boot.exe` (mask: KEYINPUT bits 0-9, bit 10/11 = X/Y; A = 1, Start = 8). `DBZ_GXDBG=1` prints GX state every 100 frames, `DBZ_REGS=1` the engine registers at the end.
 - Result: title screen renders on both screens (3D logo + sky on top, 2D menu below); pressing A on "New Game" starts the intro (Shenron, typed text, capsule screen with the Ffwd hint).
+
+
+## USA release (BRPE)
+Same game, different build: ARM7 is byte-identical, ARM9 is 0x140 bytes larger (static image 0x9F8E0 instead of 0x9F7A0; the code is re-laid-out, so every address differs). `armlift` reads the static size and the ITCM autoload block from the NitroSDK module parameters (the `21 06 C0 DE` magic near the end of arm9.bin) instead of fixed numbers, and knows the code/data limit of both builds (EU 0x02093000, USA 0x02092FDC, found by aligning the two binaries). The cheat hooks (experience / AP gain) are found by their instruction words, not by address. The runtime needs nothing region specific. A game folder is built from one ROM; the front end refuses a ROM of the other release.
