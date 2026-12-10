@@ -167,43 +167,76 @@ static int texel(const Poly *p, int u, int v, uint16_t *c) {
     return 0;
 }
 
-/* ---- a tiny thread pool: par_run(fn, arg, n) runs fn(0..n-1) on worker threads (the caller takes part) and returns when all are done ---- */
+/* ---- a small thread pool: rt_par_run(fn, arg, n) runs fn(0..n-1) on worker threads (the caller takes part) and returns
+   when all n are done. The same logic on every platform, on top of a lock and two condition variables (SRW lock on
+   Windows, pthreads elsewhere). Items are claimed under the lock together with the job they belong to, and the caller
+   works too: it never waits for a worker that the system has not woken yet (the old Windows pool waited for every
+   worker on every call, which made a frame wait for a sleeping thread; the old POSIX one created and joined a thread
+   per band on every call). DBZ_THREADS=n limits the threads (1 = everything on the caller). ---- */
 #ifdef _WIN32
 #include <windows.h>
-typedef struct { void (*fn)(int, void *); void *arg; int next, n, done; } ParJob;
-static ParJob pj; static HANDLE pj_go, pj_fin; static LONG pj_workers_busy; static int pj_nthreads;
-static DWORD WINAPI par_worker(LPVOID u) {
-    (void)u;
-    for (;;) {
-        WaitForSingleObject(pj_go, INFINITE);
-        for (;;) { int i = (int)InterlockedIncrement((volatile LONG *)&pj.next) - 1; if (i >= pj.n) break; pj.fn(i, pj.arg); }
-        if (InterlockedDecrement(&pj_workers_busy) == 0) SetEvent(pj_fin);
-    }
-    return 0;
-}
-static void par_run(void (*fn)(int, void *), void *arg, int n) {
-    if (!pj_nthreads) {
-        SYSTEM_INFO si; GetSystemInfo(&si); pj_nthreads = (int)si.dwNumberOfProcessors - 1; if (pj_nthreads > 7) pj_nthreads = 7; if (pj_nthreads < 1) pj_nthreads = 1;
-        pj_go = CreateSemaphoreW(NULL, 0, 64, NULL); pj_fin = CreateEventW(NULL, FALSE, FALSE, NULL);
-        for (int i = 0; i < pj_nthreads; i++) CloseHandle(CreateThread(NULL, 0, par_worker, NULL, 0, NULL));
-    }
-    pj.fn = fn; pj.arg = arg; pj.n = n; pj.next = 0; pj_workers_busy = pj_nthreads;
-    ReleaseSemaphore(pj_go, pj_nthreads, NULL);
-    for (;;) { int i = (int)InterlockedIncrement((volatile LONG *)&pj.next) - 1; if (i >= pj.n) break; fn(i, arg); }
-    WaitForSingleObject(pj_fin, INFINITE);
-}
+typedef SRWLOCK pq_lock_t; typedef CONDITION_VARIABLE pq_cond_t;
+#define PQ_LOCK_INIT SRWLOCK_INIT
+#define PQ_COND_INIT CONDITION_VARIABLE_INIT
+static void pq_lock(pq_lock_t *m) { AcquireSRWLockExclusive(m); }
+static void pq_unlock(pq_lock_t *m) { ReleaseSRWLockExclusive(m); }
+static void pq_wait(pq_cond_t *c, pq_lock_t *m) { SleepConditionVariableSRW(c, m, INFINITE, 0); }
+static void pq_wake_all(pq_cond_t *c) { WakeAllConditionVariable(c); }
+static void pq_wake_one(pq_cond_t *c) { WakeConditionVariable(c); }
+static int par_cpus(void) { SYSTEM_INFO si; GetSystemInfo(&si); return (int)si.dwNumberOfProcessors; }
 #else
 #include <pthread.h>
 #include <unistd.h>
-typedef struct { void (*fn)(int, void *); void *arg; int i; } ParArg;
-static void *par_thunk(void *u) { ParArg *x = u; x->fn(x->i, x->arg); return NULL; }
-static void par_run(void (*fn)(int, void *), void *arg, int n) {            /* simple: one thread per band, joined at the end */
-    pthread_t th[64]; ParArg a[64]; if (n > 64) n = 64;
-    for (int i = 1; i < n; i++) { a[i].fn = fn; a[i].arg = arg; a[i].i = i; pthread_create(&th[i], NULL, par_thunk, &a[i]); }
-    fn(0, arg);
-    for (int i = 1; i < n; i++) pthread_join(th[i], NULL);
-}
+typedef pthread_mutex_t pq_lock_t; typedef pthread_cond_t pq_cond_t;
+#define PQ_LOCK_INIT PTHREAD_MUTEX_INITIALIZER
+#define PQ_COND_INIT PTHREAD_COND_INITIALIZER
+static void pq_lock(pq_lock_t *m) { pthread_mutex_lock(m); }
+static void pq_unlock(pq_lock_t *m) { pthread_mutex_unlock(m); }
+static void pq_wait(pq_cond_t *c, pq_lock_t *m) { pthread_cond_wait(c, m); }
+static void pq_wake_all(pq_cond_t *c) { pthread_cond_broadcast(c); }
+static void pq_wake_one(pq_cond_t *c) { pthread_cond_signal(c); }
+static int par_cpus(void) { long c = sysconf(_SC_NPROCESSORS_ONLN); return c > 0 ? (int)c : 1; }
 #endif
+static pq_lock_t pq_m = PQ_LOCK_INIT; static pq_cond_t pq_go = PQ_COND_INIT, pq_fin = PQ_COND_INIT;
+static struct { void (*fn)(int, void *); void *arg; int n, next, done; unsigned gen; } pq; static int pq_threads = -1;
+int rt_par_threads(void) {                                     /* worker threads besides the caller (0 = everything runs on the caller) */
+    if (pq_threads < 0) { const char *e = getenv("DBZ_THREADS"); int c = e ? atoi(e) : par_cpus(); pq_threads = c - 1; if (pq_threads > 7) pq_threads = 7; if (pq_threads < 0) pq_threads = 0; }
+    return pq_threads;
+}
+static int pq_take(void (**fn)(int, void *), void **arg) {      /* with the lock held: the next item of the current job, or -1 */
+    if (pq.next >= pq.n) return -1;
+    *fn = pq.fn; *arg = pq.arg; return pq.next++;
+}
+static void pq_worker(void) {
+    unsigned seen = 0; void (*fn)(int, void *) = NULL; void *arg = NULL;
+    pq_lock(&pq_m);
+    for (;;) {
+        while (pq.gen == seen || pq.next >= pq.n) { seen = pq.gen; pq_wait(&pq_go, &pq_m); }
+        int i; while ((i = pq_take(&fn, &arg)) >= 0) { pq_unlock(&pq_m); fn(i, arg); pq_lock(&pq_m); if (++pq.done == pq.n) pq_wake_one(&pq_fin); }
+        seen = pq.gen;
+    }
+}
+#ifdef _WIN32
+static DWORD WINAPI pq_entry(LPVOID u) { (void)u; pq_worker(); return 0; }
+static void pq_spawn(void) { HANDLE h = CreateThread(NULL, 0, pq_entry, NULL, 0, NULL); if (h) CloseHandle(h); }
+#else
+static void *pq_entry(void *u) { (void)u; pq_worker(); return NULL; }
+static void pq_spawn(void) { pthread_t t; if (pthread_create(&t, NULL, pq_entry, NULL) == 0) pthread_detach(t); }
+#endif
+void rt_par_run(void (*fn)(int, void *), void *arg, int n) {
+    static int started;
+    if (rt_par_threads() == 0 || n < 2) { for (int i = 0; i < n; i++) fn(i, arg); return; }
+    if (!started) { started = 1; for (int i = 0; i < pq_threads; i++) pq_spawn(); }
+    pq_lock(&pq_m);
+    pq.fn = fn; pq.arg = arg; pq.n = n; pq.next = 0; pq.done = 0; pq.gen++;
+    pq_wake_all(&pq_go);
+    void (*f)(int, void *); void *a; int i;
+    while ((i = pq_take(&f, &a)) >= 0) { pq_unlock(&pq_m); f(i, a); pq_lock(&pq_m); pq.done++; }
+    while (pq.done < pq.n) pq_wait(&pq_fin, &pq_m);
+    pq.n = 0;                                                   /* nothing left to take: a worker that wakes late finds no job */
+    pq_unlock(&pq_m);
+}
+static void par_run(void (*fn)(int, void *), void *arg, int n) { rt_par_run(fn, arg, n); }
 
 /* Decoded texels, cached per frame: the same texture is sampled many times per frame, and at hi-res thousands of times per texel. */
 typedef struct { uint32_t tp, pltt, gen, frame; int w, h; size_t cap; uint32_t *val, *stamp; int used; } TexCache;      /* frame: last frame that handed this entry out */
@@ -226,8 +259,8 @@ static TexCache *tcache_get(const Poly *p) {
 static inline int texel_c(TexCache *e, const Poly *p, int u, int v, uint16_t *c) {      /* texel(), remembered for this frame */
     if (!e || u < 0 || v < 0 || u >= e->w || v >= e->h) return texel(p, u, v, c);                  /* no cache entry (cache full) or out of range: decode directly */
     size_t i = (size_t)v * e->w + u;
-    if (__atomic_load_n(&e->stamp[i], __ATOMIC_ACQUIRE) != tc_gen) { uint16_t cc = 0; int a = texel(p, u, v, &cc); uint32_t val = (uint32_t)a << 16 | cc; e->val[i] = val; __atomic_store_n(&e->stamp[i], tc_gen, __ATOMIC_RELEASE); *c = cc; return a; }   /* several threads may decode the same texel: same value */
-    uint32_t val = e->val[i]; *c = (uint16_t)(val & 0xFFFF); return (int)(val >> 16);
+    if (__atomic_load_n(&e->stamp[i], __ATOMIC_ACQUIRE) != tc_gen) { uint16_t cc = 0; int a = texel(p, u, v, &cc); uint32_t val = (uint32_t)a << 16 | cc; __atomic_store_n(&e->val[i], val, __ATOMIC_RELAXED); /* two bands may decode the same texel at once: both store the same value */ __atomic_store_n(&e->stamp[i], tc_gen, __ATOMIC_RELEASE); *c = cc; return a; }   /* several threads may decode the same texel: same value */
+    uint32_t val = __atomic_load_n(&e->val[i], __ATOMIC_RELAXED); *c = (uint16_t)(val & 0xFFFF); return (int)(val >> 16);
 }
 
 /* ---------------------------------------------------------------- rasterizer ---- */
@@ -331,8 +364,9 @@ static void raster_line(const SV *a, const SV *b, int y_lo, int y_hi) {
         fbuf[o] = 0xFF000000u | ((uint32_t)(r * 255) << 16) | ((uint32_t)(g * 255) << 8) | (uint32_t)(bl * 255); zbuf[o] = (float)d;
     }
 }
+static int cur_bands = 1;
 static void band_job(int band, void *arg) {                     /* every band sees all triangles in order, so the result equals the single-threaded one */
-    (void)arg; int bands = cur_scale > 1 ? 8 : 1, y0 = RH * band / bands, y1 = RH * (band + 1) / bands;
+    (void)arg; int bands = cur_bands, y0 = RH * band / bands, y1 = RH * (band + 1) / bands;
     for (int i = 0; i < ntri; i++) {
         if (tris[i].line) raster_line(&tris[i].a, &tris[i].b, y0, y1);
         else raster_tri(tris[i].p, &tris[i].a, &tris[i].b, &tris[i].c, tris[i].front, tri_tex_on, tri_blend_on, tris[i].tce, y0, y1);
@@ -384,7 +418,19 @@ static void render_pass(int S) {
         }
     }
     tri_tex_on = tex_on; tri_blend_on = blend_on;
-    int bands = cur_scale > 1 ? 8 : 1;
+    /* rows are drawn in bands on the worker threads (every band sees all triangles in order: same picture). At DS resolution
+       only when there is much to fill: big effects (screen-wide flashes, beams, auras) took 8-11 ms on one core, which with
+       the rest of the frame is more than the 16.7 ms a frame has. */
+    int bands = 8;
+    if (cur_scale == 1) {
+        double fill = 0;
+        for (int i = 0; i < ntri && fill < 12000; i++) { const Tri *t = &tris[i]; if (t->line) continue;
+            double x0 = fmin(t->a.x, fmin(t->b.x, t->c.x)), x1 = fmax(t->a.x, fmax(t->b.x, t->c.x)), y0 = fmin(t->a.y, fmin(t->b.y, t->c.y)), y1 = fmax(t->a.y, fmax(t->b.y, t->c.y));
+            if (x0 < 0) x0 = 0; if (x1 > RW) x1 = RW; if (y0 < 0) y0 = 0; if (y1 > RH) y1 = RH; if (x1 > x0 && y1 > y0) fill += (x1 - x0) * (y1 - y0); }
+        bands = fill >= 12000 ? 6 : 1;
+    }
+    if (rt_par_threads() == 0) bands = 1;
+    cur_bands = bands;
     if (bands == 1) band_job(0, NULL); else par_run(band_job, NULL, bands);
 }
 

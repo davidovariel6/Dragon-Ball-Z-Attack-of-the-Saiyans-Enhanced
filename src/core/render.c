@@ -8,6 +8,7 @@ void rt_video_state(const uint8_t **io, const uint8_t **pal, const uint8_t **vra
 
 static const uint8_t *g_io, *g_pal, *g_vram, *g_oam, *g_banks;   /* g_vram: per-region view for BG/OBJ, g_banks: raw banks in LCDC layout */
 const uint8_t *rt_vram_banks(void);
+static int tile_dn = -1, tile_dy = -1;                         /* DBZ_TILEDBG=bg,line (read once, before any worker thread draws) */
 static int dbg_on, env_ready; static uint32_t layer_mask = 0xFFFFFFFFu;   /* DBZ_DBG / DBZ_LAYERS, read once */
 uint32_t *rt_hires_buf[2]; int rt_hires_scale = 1, rt_hires_has[2];
 static int skip_text, text_canvas[2] = { -1, -1};            /* HD text: leave the tagged letter pixels out; the canvas behind BG1 of each engine */
@@ -23,7 +24,7 @@ static void put(Px *p, uint32_t col, int prio, int layer) {
     if (p->set) { p->col2 = p->col; p->layer2 = p->layer; } else p->layer2 = 5;
     p->col = col; p->prio = (uint8_t)prio; p->set = 1; p->layer = (uint8_t)layer; p->kind = 0;
 }
-static uint8_t g_wm[256];                                      /* window mask of the current line: bits 0-3 BG, 4 OBJ, 5 colour effects */
+static _Thread_local uint8_t g_wm[256];                        /* window mask of the current line: bits 0-3 BG, 4 OBJ, 5 colour effects (per thread: lines are composed in parallel) */
 
 /* Extended palettes live in VRAM banks E-H; the game uploads them through LCDC addresses while the banks are in LCDC mode. */
 static const uint8_t *extpal_ptr(int eng, int obj, uint32_t byteoff) {
@@ -71,7 +72,7 @@ static void draw_text_bg(Px *line, int y, int eng, int n, uint16_t cnt, uint32_t
         uint32_t ta = (vbase - 0x06000000u) + cbase + tile * (bpp8 ? 64 : 32);
         int idx, palnum = e >> 12;
         if (bpp8) idx = g_vram[ta + fy * 8 + fx]; else { uint8_t b = g_vram[ta + fy * 4 + fx / 2]; idx = (fx & 1) ? b >> 4 : b & 15; if (idx) idx += palnum * 16; }
-        { static int dn = -2, dy = -1; if (dn == -2) { const char *e = getenv("DBZ_TILEDBG"); if (e) sscanf(e, "%d,%d", &dn, &dy); else dn = -1; } if (dn == n && !eng && y == dy && (x & 7) == 0) fprintf(stderr, "[tile] bg%d x%d y%d entry %04X tile %d data @%05X map @%05X\n", n, x, y, e, tile, (unsigned)(ta - (vbase - 0x06000000u)), (unsigned)(sbase + 2 * (ty * 32 + tx))); }
+        { const int dn = tile_dn, dy = tile_dy; if (dn == n && !eng && y == dy && (x & 7) == 0) fprintf(stderr, "[tile] bg%d x%d y%d entry %04X tile %d data @%05X map @%05X\n", n, x, y, e, tile, (unsigned)(ta - (vbase - 0x06000000u)), (unsigned)(sbase + 2 * (ty * 32 + tx))); }
         if (rt_hd_text && n == 1 && !bpp8 && idx) {                              /* HD text: is this a letter the game's glyph routine drew? */
             uint32_t ni, addr = vbase + (uint32_t)((ta - (vbase - 0x06000000u)) + fy * 4 + fx / 2); int raw = idx & 15, c = rt_text_vram_pixel(addr, fx & 1, &ni);
             if (c >= 0) { text_canvas[eng] = c; if (skip_text && rt_text_tagged(c, ni, raw)) continue; }
@@ -186,14 +187,14 @@ static void win_line(const uint8_t *objwin, int y, uint32_t regb, uint32_t dispc
         for (int x = 0; x < 256; x++) if (x1 <= x2 ? (x >= x1 && x < x2) : (x >= x1 || x < x2)) g_wm[x] = g_io[regb + 0x48 + w];
     }
 }
-static void render_engine(uint32_t *fb, int eng) {
+static void render_lines(uint32_t *fb, int eng, int y_from, int y_to) {
     uint32_t regb = eng ? 0x1000 : 0;
     uint32_t dispcnt = rd32l(g_io + regb);
     int mode = (dispcnt >> 16) & 3;
     uint32_t bld = rd16(g_io + regb + 0x50), eva = rd16(g_io + regb + 0x52), bly = rd16(g_io + regb + 0x54) & 31, bmode = (bld >> 6) & 3;
     uint32_t evb = (eva >> 8) & 31; eva &= 31; if (eva > 16) eva = 16; if (evb > 16) evb = 16; if (bly > 16) bly = 16;
     uint32_t mb = rd16(g_io + regb + 0x6C);
-    for (int y = 0; y < 192; y++) {
+    for (int y = y_from; y < y_to; y++) {
         Px line[256]; memset(line, 0, sizeof line);
         ObjPx ol[256]; uint8_t objwin[256]; memset(ol, 0, sizeof ol); memset(objwin, 0, sizeof objwin);
         uint32_t back = rgb(rd16(g_pal + (eng ? 0x400 : 0)));
@@ -243,13 +244,26 @@ static void render_engine(uint32_t *fb, int eng) {
     }
 }
 
+static void render_engine(uint32_t *fb, int eng) { render_lines(fb, eng, 0, 192); }
+/* Both screens, composed in bands of lines on the worker threads (every line is independent). The compositor is a
+   constant cost of every frame (about 4 ms on one core); HD text keeps the single-threaded path (its letter bookkeeping
+   is per frame, not per line). */
+#define RB_BANDS 4
+typedef struct { uint32_t *fb[2]; } RenderJob;
+static void render_band(int i, void *arg) { RenderJob *j = arg; int eng = i / RB_BANDS, b = i % RB_BANDS; render_lines(j->fb[eng], eng, 192 * b / RB_BANDS, 192 * (b + 1) / RB_BANDS); }
+static void render_both(uint32_t *a, uint32_t *b) {
+    static int warm;
+    if (rt_hd_text || dbg_on || !warm || rt_par_threads() == 0) { warm = 1; render_engine(a, 0); render_engine(b, 1); return; }
+    RenderJob j = { { a, b } }; rt_par_run(render_band, &j, 2 * RB_BANDS);
+}
+
 /* Renders both engines into XRGB8888 buffers of 256x192; top/bottom follow POWCNT1. */
 void rt_render_screens(uint32_t *top, uint32_t *bottom) {
     rt_video_state(&g_io, &g_pal, &g_vram, &g_oam); g_banks = rt_vram_banks();
-    if (!env_ready) { env_ready = 1; dbg_on = getenv("DBZ_DBG") != NULL; if (getenv("DBZ_LAYERS")) layer_mask = (uint32_t)strtoul(getenv("DBZ_LAYERS"), 0, 16); }
+    if (!env_ready) { env_ready = 1; dbg_on = getenv("DBZ_DBG") != NULL; { const char *e = getenv("DBZ_TILEDBG"); if (e) sscanf(e, "%d,%d", &tile_dn, &tile_dy); } if (getenv("DBZ_LAYERS")) layer_mask = (uint32_t)strtoul(getenv("DBZ_LAYERS"), 0, 16); }
     static uint32_t a[256 * 192], b[256 * 192], a_nt[256 * 192], b_nt[256 * 192];
     rt_text_begin_frame(); text_canvas[0] = text_canvas[1] = -1;
-    skip_text = 0; m3d_out = m3d; below_out = below3d; render_engine(a, 0); render_engine(b, 1);
+    skip_text = 0; m3d_out = m3d; below_out = below3d; render_both(a, b);
     uint32_t powcnt = rd16(g_io + 0x304);
     if (getenv("DBZ_REGS")) { fprintf(stderr, "[regs] powcnt %04X\n", powcnt); for (int e = 0; e < 2; e++) { uint32_t rb = e ? 0x1000 : 0; fprintf(stderr, "[regs] eng %c dispcnt %08X bgcnt %04X %04X %04X %04X\n", 'A' + e, rd32l(g_io + rb), rd16(g_io + rb + 8), rd16(g_io + rb + 10), rd16(g_io + rb + 12), rd16(g_io + rb + 14)); } }
     memcpy(top, (powcnt & 0x8000) ? a : b, sizeof a); memcpy(bottom, (powcnt & 0x8000) ? b : a, sizeof a);
