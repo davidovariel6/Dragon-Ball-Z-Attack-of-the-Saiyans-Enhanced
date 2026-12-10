@@ -231,6 +231,7 @@ static inline int texel_c(TexCache *e, const Poly *p, int u, int v, uint16_t *c)
 }
 
 /* ---------------------------------------------------------------- rasterizer ---- */
+static int alpha_test, alpha_ref;                              /* DISP3DCNT bit 2 + ALPHA_TEST_REF: pixels with alpha <= ref are not drawn */
 typedef struct { double x, y, z, iw, r, g, b, s, t; } SV;      /* screen vertex, attributes pre-divided by w */
 
 static void raster_tri(const Poly *p, const SV *a, const SV *b, const SV *c, int front, int tex_on, int blend_on, TexCache *tce, int y_lo, int y_hi) {
@@ -285,12 +286,15 @@ static void raster_tri(const Poly *p, const SV *a, const SV *b, const SV *c, int
         int pa = ta * alpha_p / 31; if (pa <= 0) continue;
         if (r < 0) r = 0; if (r > 1) r = 1; if (g < 0) g = 0; if (g > 1) g = 1; if (bl < 0) bl = 0; if (bl > 1) bl = 1;
         uint32_t R = (uint32_t)(r * 255), G = (uint32_t)(g * 255), B = (uint32_t)(bl * 255);
-        uint32_t old = fbuf[o];
-        if (pa < 31 && blend_on && (old >> 24)) {
-            uint32_t oa = (old >> 24) ? 1 : 0; (void)oa;
-            R = (R * pa + ((old >> 16) & 255) * (31 - pa)) / 31; G = (G * pa + ((old >> 8) & 255) * (31 - pa)) / 31; B = (B * pa + (old & 255) * (31 - pa)) / 31;
+        if (alpha_test && pa <= alpha_ref) continue;
+        uint32_t old = fbuf[o]; int oa = (int)(old >> 27), na = 31;     /* alpha already in the picture: 0 = empty, 31 = opaque */
+        if (pa < 31) {
+            /* translucent: over drawn pixels blend (when enabled); over an empty pixel keep the colour and its alpha, the 2D
+               compositor blends it with the layer below (shadows, dimming panels; they were written as opaque black) */
+            if (oa && blend_on) { R = (R * (pa + 1) + ((old >> 16) & 255) * (31 - pa)) / 32; G = (G * (pa + 1) + ((old >> 8) & 255) * (31 - pa)) / 32; B = (B * (pa + 1) + (old & 255) * (31 - pa)) / 32; }
+            na = pa > oa ? pa : oa;
         }
-        fbuf[o] = 0xFF000000u | (R << 16) | (G << 8) | B;
+        fbuf[o] = ((uint32_t)(na * 8 + 7) << 24) | (R << 16) | (G << 8) | B;
         if (pa >= 31 || ((p->attr >> 11) & 1)) zbuf[o] = (float)d;
     }
 }
@@ -311,20 +315,38 @@ static void clip_plane(Clip *c, int axis_z, int sign) {          /* keep points 
     *c = o;
 }
 
-typedef struct { const Poly *p; SV a, b, c; int front; TexCache *tce; } Tri;
+typedef struct { const Poly *p; SV a, b, c; int front; TexCache *tce; int line; } Tri;     /* line: an edge a-b of a wireframe polygon */
 static Tri *tris; static int ntri, captri, tri_tex_on, tri_blend_on;
+/* wireframe polygons (polygon alpha 0): only the outline is drawn, opaque, in the vertex colour (the status chart) */
+static void raster_line(const SV *a, const SV *b, int y_lo, int y_hi) {
+    double dx = b->x - a->x, dy = b->y - a->y; int n = (int)ceil(fmax(fabs(dx), fabs(dy))); if (n < 1) n = 1;
+    for (int k = 0; k <= n; k++) {
+        double t = (double)k / n; int x = (int)floor(a->x + dx * t), y = (int)floor(a->y + dy * t);
+        if (x < 0 || x >= RW || y < y_lo || y >= y_hi) continue;
+        double iw = a->iw + (b->iw - a->iw) * t; if (iw <= 0) continue;
+        double z = a->z + (b->z - a->z) * t, d = (z + 1.0) * 0.5; if (d < 0 || d > 1) continue;
+        int o = y * RW + x; if (d > zbuf[o]) continue;
+        double r = (a->r + (b->r - a->r) * t) / iw, g = (a->g + (b->g - a->g) * t) / iw, bl = (a->b + (b->b - a->b) * t) / iw;
+        if (r < 0) r = 0; if (r > 1) r = 1; if (g < 0) g = 0; if (g > 1) g = 1; if (bl < 0) bl = 0; if (bl > 1) bl = 1;
+        fbuf[o] = 0xFF000000u | ((uint32_t)(r * 255) << 16) | ((uint32_t)(g * 255) << 8) | (uint32_t)(bl * 255); zbuf[o] = (float)d;
+    }
+}
 static void band_job(int band, void *arg) {                     /* every band sees all triangles in order, so the result equals the single-threaded one */
     (void)arg; int bands = cur_scale > 1 ? 8 : 1, y0 = RH * band / bands, y1 = RH * (band + 1) / bands;
-    for (int i = 0; i < ntri; i++) raster_tri(tris[i].p, &tris[i].a, &tris[i].b, &tris[i].c, tris[i].front, tri_tex_on, tri_blend_on, tris[i].tce, y0, y1);
+    for (int i = 0; i < ntri; i++) {
+        if (tris[i].line) raster_line(&tris[i].a, &tris[i].b, y0, y1);
+        else raster_tri(tris[i].p, &tris[i].a, &tris[i].b, &tris[i].c, tris[i].front, tri_tex_on, tri_blend_on, tris[i].tce, y0, y1);
+    }
 }
 static void render_pass(int S) {
     set_pass(S);
     uint32_t cc = *(uint32_t *)(g_io + 0x350), cd = *(uint16_t *)(g_io + 0x354) & 0x7FFF;
     uint32_t ccol = cc & 0x7FFF, calpha = (cc >> 16) & 31;
-    uint32_t bg = calpha ? (0xFF000000u | (((ccol & 31) * 255 / 31) << 16) | ((((ccol >> 5) & 31) * 255 / 31) << 8) | (((ccol >> 10) & 31) * 255 / 31)) : 0;
+    uint32_t bg = calpha ? (((calpha * 8 + 7) << 24) | (((ccol & 31) * 255 / 31) << 16) | ((((ccol >> 5) & 31) * 255 / 31) << 8) | (((ccol >> 10) & 31) * 255 / 31)) : 0;
     ntri = 0;
     for (int i = 0; i < RW * RH; i++) { fbuf[i] = bg; zbuf[i] = cd / 32767.0f; }
     uint32_t d3 = *(uint32_t *)(g_io + 0x60); int tex_on = d3 & 1, blend_on = (d3 >> 3) & 1;
+    alpha_test = (d3 >> 2) & 1; alpha_ref = g_io[0x340] & 31;
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < rnpoly; i++) {
         Poly *p = &rpolys[i]; int alpha = (p->attr >> 16) & 31, trans = alpha > 0 && alpha < 31;
         if (trans != pass) continue;
@@ -349,9 +371,16 @@ static void render_pass(int S) {
               FILE *tf = fopen(fn, "rb"); if (tf) fclose(tf); else if ((tf = fopen(fn, "wb"))) { fprintf(tf, "P6\n%d %d\n255\n", tw, th); for (int yy = 0; yy < th; yy++) for (int xx = 0; xx < tw; xx++) { uint16_t cc = 0; int aa = texel(p, xx, yy, &cc); if (!aa) { fputc(255, tf); fputc(0, tf); fputc(255, tf); } else { fputc((cc & 31) * 255 / 31, tf); fputc(((cc >> 5) & 31) * 255 / 31, tf); fputc(((cc >> 10) & 31) * 255 / 31, tf); } } fclose(tf); } }
             fprintf(stderr, "[poly] #%d n%d attr %08X (alpha %d mode %d) tex %08X fmt %d %dx%d pltt %X bbox %.0f,%.0f-%.0f,%.0f z %.3f col %.2f,%.2f,%.2f\n", i, c.n, p->attr, (p->attr >> 16) & 31, (p->attr >> 4) & 3, p->texparam, (p->texparam >> 26) & 7, 8 << ((p->texparam >> 20) & 7), 8 << ((p->texparam >> 23) & 7), p->pltt, x0, y0, x1, y1, s[0].z, s[0].r / s[0].iw, s[0].g / s[0].iw, s[0].b / s[0].iw); } }
         TexCache *tce = tex_on && ((p->texparam >> 26) & 7) ? tcache_get(p) : NULL;
+        if (alpha == 0) {                                         /* wireframe: the edges of the (clipped) polygon */
+            for (int k = 0; k < c.n; k++) {
+                if (ntri == captri) { captri = captri ? captri * 2 : 1024; tris = realloc(tris, sizeof(Tri) * captri); }
+                Tri *t = &tris[ntri++]; t->p = p; t->a = s[k]; t->b = s[(k + 1) % c.n]; t->c = s[k]; t->front = front; t->tce = NULL; t->line = 1;
+            }
+            continue;
+        }
         for (int k = 1; k + 1 < c.n; k++) {
             if (ntri == captri) { captri = captri ? captri * 2 : 1024; tris = realloc(tris, sizeof(Tri) * captri); }
-            Tri *t = &tris[ntri++]; t->p = p; t->a = s[0]; t->b = s[k]; t->c = s[k + 1]; t->front = front; t->tce = tce;
+            Tri *t = &tris[ntri++]; t->p = p; t->a = s[0]; t->b = s[k]; t->c = s[k + 1]; t->front = front; t->tce = tce; t->line = 0;
         }
     }
     tri_tex_on = tex_on; tri_blend_on = blend_on;
