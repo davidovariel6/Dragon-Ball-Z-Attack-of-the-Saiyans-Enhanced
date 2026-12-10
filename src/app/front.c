@@ -85,7 +85,7 @@ static void sync_menu(void) {
     for (int i = 0; i < 5; i++) menu_check(MI_SLOT1 + i, g_set.save_slot == i + 1);
     for (int i = 0; i < 5; i++) { menu_check(MI_LANG1 + i, g_set.language == i + 1); menu_enable(MI_LANG1 + i, is_eu()); }
     menu_check(MI_UPD_AUTO, g_set.update_check);
-    menu_check(MI_FPS, g_set.show_fps); menu_check(MI_PAUSE_BG, g_set.pause_unfocused);
+    menu_check(MI_FPS, g_set.show_fps); menu_check(MI_PAUSE_BG, g_set.pause_unfocused); menu_check(MI_VSYNC, g_set.vsync);
 }
 
 static void set_fullscreen(int on) {
@@ -110,10 +110,44 @@ static void screenshot(void) {
     snprintf(path, sizeof path, "%s/dbz-%s.png", dir, ts); screenshot_to(path);
 }
 static void audio_apply(void) { if (astream) SDL_SetAudioStreamGain(astream, g_set.mute ? 0.0f : g_set.volume / 100.0f); }
+/* ---- frame pacing ----
+   The game makes 59.83 pictures a second. Two ways to show them evenly:
+   - display sync: when the screen refreshes at 60 Hz (or 120 / 180 / 240), every picture is handed over at a refresh and the
+     screen itself sets the pace (0.3 % faster than the DS; the audio speed control follows). No picture is shown twice or
+     dropped, which a clock that runs beside the display cannot avoid (59.83 against 60 Hz: one repeated picture every six
+     seconds, and uneven steps whenever the two drift past each other).
+   - timer: any other screen. The picture is finished first and handed over at the deadline, so the moment it appears
+     does not move with how long the frame took to compute.
+   Display sync is dropped for the session when the system does not hold the pictures back (vsync forced off) or when the
+   PC misses refreshes often (each miss would cost a whole extra refresh). Setting: vsync (Video menu). */
+static int pace_fake;                                          /* DBZ_FAKEVS: tests without a real display */
+static int pace_vs, pace_div = 1, pace_gave_up, pace_applied = -1; static double pace_hz; static unsigned pace_n, pace_fast, pace_slow;
+static void pace_setup(void) {
+    pace_vs = 0; pace_n = pace_fast = pace_slow = 0; pace_applied = -1;
+    const SDL_DisplayMode *dm = win ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win)) : NULL; pace_hz = dm ? dm->refresh_rate : 0;
+    pace_fake = getenv("DBZ_FAKEVS") ? atoi(getenv("DBZ_FAKEVS")) : 0;   /* 1: a display that blocks, 2: one that accepts vsync and ignores it */
+    if (getenv("DBZ_HZ")) pace_hz = atof(getenv("DBZ_HZ"));       /* tests: pretend the display has this rate */
+    if (g_set.vsync && !pace_gave_up) for (int d = 1; d <= 4; d++) { double r = pace_hz / d; if (r > 59.3 && r < 60.4) { pace_vs = 1; pace_div = d; break; } }
+}
+static void pace_drop(const char *why) { pace_vs = 0; pace_gave_up = 1; pace_applied = -1; fprintf(stderr, "pacing: display sync dropped (%s), using the timer\n", why); }
+static int pace_interval(int want) {                            /* sets the renderer's vsync interval when it changes; returns the one in force */
+    if (want == pace_applied) return want;
+    if (!SDL_SetRenderVSync(ren, pace_fake == 2 ? 0 : want)) { if (want) { pace_drop("the renderer does not offer it"); SDL_SetRenderVSync(ren, 0); want = 0; } }
+    pace_applied = want; return want;
+}
+static void pace_watch(Uint64 period) {                         /* display sync: is the screen really setting the pace? */
+    double want = 1e9 * pace_div / pace_hz; pace_n++;
+    if ((double)period < want * 0.6) pace_fast++; else if ((double)period > want * 1.6) pace_slow++;
+    if (pace_n % 30 == 0 && pace_fast > pace_n * 2 / 3) { pace_drop("the system does not hold pictures back"); return; }
+    if (pace_n < 180) return;
+    if (pace_slow > 36) pace_drop("too many refreshes missed");
+    pace_n = pace_fast = pace_slow = 0;
+}
+
 /* The sound card takes audio in blocks at its own pace, the game makes one frame of it (16.7 ms) at a time. With nothing
    queued ahead, every block that was asked for just before a frame arrived came up short: a gap, many times a second.
    So a cushion is kept queued (au_target): it is filled with silence when playback starts and once after an underrun,
-   and the playback speed follows the queue (within 0.8 percent) so the cushion neither drains nor grows when the PC's
+   and the playback speed follows the queue (within 1.5 percent: display sync runs the game up to 1 % off the DS speed) so the cushion neither drains nor grows when the PC's
    two clocks (sound card, timer) differ. */
 #include <math.h>
 static SDL_AtomicInt au_under_n, au_live;                      /* written by the audio thread: the device asked for more than was queued */
@@ -151,7 +185,7 @@ static void audio_pump(int idle) {
     SDL_PutAudioStreamData(astream, buf, n * 4);
     q = SDL_GetAudioStreamQueued(astream) / 4;
     q_avg += (q - q_avg) * 0.02;                                 /* about a second of smoothing */
-    double r = 1.0 + (q_avg - au_target) / (double)au_target * 0.04; if (r > 1.008) r = 1.008; if (r < 0.992) r = 0.992;
+    double r = 1.0 + (q_avg - au_target) / (double)au_target * 0.05; if (r > 1.015) r = 1.015; if (r < 0.985) r = 0.985;
     if (fabs(r - (double)au_ratio) > 0.0002) { au_ratio = (float)r; SDL_SetAudioStreamFrequencyRatio(astream, au_ratio); }
 }
 
@@ -407,6 +441,7 @@ static void handle(int id) {
     case MI_FULL: set_fullscreen(!g_set.fullscreen); break;
     case MI_FPS: g_set.show_fps = !g_set.show_fps; break;
     case MI_PAUSE_BG: g_set.pause_unfocused = !g_set.pause_unfocused; break;
+    case MI_VSYNC: g_set.vsync = !g_set.vsync; pace_gave_up = 0; pace_setup(); break;
     default:
         if (id >= MI_WCORNER && id < MI_WCORNER + 4) { g_set.wide_corner = id - MI_WCORNER; break; }
         if (id >= MI_WSIZE && id < MI_WSIZE + 3) { static const int v[3] = { 25, 33, 50 }; g_set.wide_size = v[id - MI_WSIZE]; break; }
@@ -542,7 +577,8 @@ int main(int argc, char **argv) {
     if (!ren) { fprintf(stderr, "window/renderer: %s\n", SDL_GetError()); return 3; }
     menu_init(win);
     for (int i = 0; i < 2; i++) tex[i] = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, 256, 192);
-    audio_open();
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);       /* fewer hiccups from other programs */
+    audio_open(); pace_setup();
     apply_layout(1); sync_menu(); ch_load();
     { char sp[800], buf[400] = { 0 }; snprintf(sp, sizeof sp, "%s../update/status.txt", base); FILE *f = fopen(sp, "r");      /* an update that failed while the game was closed */
       if (f) { size_t n = fread(buf, 1, sizeof buf - 1, f); fclose(f); buf[n] = 0;
@@ -559,6 +595,7 @@ int main(int argc, char **argv) {
             switch (ev.type) {
             case SDL_EVENT_QUIT: running = 0; break;
             case SDL_EVENT_WINDOW_FOCUS_LOST: focused = 0; break;
+            case SDL_EVENT_WINDOW_DISPLAY_CHANGED: pace_gave_up = 0; pace_setup(); break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED: focused = 1; break;
             case SDL_EVENT_GAMEPAD_ADDED: if (!pad) pad = SDL_OpenGamepad(ev.gdevice.which); break;
             case SDL_EVENT_GAMEPAD_REMOVED: if (pad && SDL_GetGamepadID(pad) == ev.gdevice.which) { SDL_CloseGamepad(pad); pad = NULL; } break;
@@ -636,9 +673,16 @@ int main(int argc, char **argv) {
         if (ed_open) ed_draw();
         if (ch_open) ch_draw();
         upd_draw(); upd_banner_draw();
+        SDL_FlushRenderer(ren);                                                       /* the drawing is done before the wait: only the hand-over is left */
+        int vs = pace_interval(pace_vs && !turbo ? pace_div : 0);
+        if (!vs) {                                                                    /* timer: wait for the deadline, then show the picture */
+            Uint64 now = SDL_GetTicksNS();
+            if (turbo && !idle) next = now;                                           /* fast forward: no pacing */
+            else { next += frame_ns; if (next > now) SDL_DelayPrecise(next - now); else if (now - next > frame_ns) next = now; }   /* more than a frame behind: do not race to catch up */
+        }
         SDL_RenderPresent(ren);
-        if (turbo && !idle) next = SDL_GetTicksNS();                                  /* fast forward: no pacing */
-        else { next += frame_ns; Uint64 now = SDL_GetTicksNS(); if (next > now) SDL_DelayPrecise(next - now); else if (now - next > 4 * frame_ns) next = now; }
+        if (vs && pace_fake == 1) { Uint64 per = (Uint64)(1e9 * pace_div / pace_hz), nw = SDL_GetTicksNS(); SDL_DelayPrecise(per - nw % per); }   /* tests: a display that blocks until its next refresh */
+        if (vs) { static Uint64 t_last; Uint64 t_now = SDL_GetTicksNS(), per = t_last ? t_now - t_last : 0; t_last = t_now; next = t_now; if (per && !idle) pace_watch(per); }
         fps_n++;
         if (SDL_GetTicksNS() - fps_t >= 1000000000ull) {
             char tt[160]; if (g_set.show_fps) snprintf(tt, sizeof tt, APP_TITLE " v" APP_VERSION "  [%u fps%s]", fps_n, turbo ? ", fast forward" : ""); else snprintf(tt, sizeof tt, "%s", APP_TITLE " v" APP_VERSION);

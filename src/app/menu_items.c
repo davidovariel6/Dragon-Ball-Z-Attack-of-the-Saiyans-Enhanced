@@ -13,6 +13,7 @@ const MenuItem g_menu_items[] = {
         IT(MI_TURBO, "&Fast forward", "Tab"),
         IT(MI_RESET, "&Reset...", "Ctrl+R"),
         SEP,
+        IT(MI_VSYNC, "Follow the &display's refresh (smooth motion on 60 / 120 Hz screens)", NULL),
         SUB("&Volume"),
             IT(MI_MUTE, "&Mute", "M"),
             SEP,
